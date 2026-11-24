@@ -74,7 +74,7 @@ class Doctor:
             self.add(FAIL, ".github/copilot-instructions.md is missing", "run `./devgent update`")
         elif "TODO" in text:
             self.add(WARN, ".github/copilot-instructions.md still has %d TODO placeholders" % text.count("TODO"),
-                     "fill in the stack, database and error-handling conventions")
+                     "fill in the stack, data store and error-handling conventions")
         else:
             self.add(OK, ".github/copilot-instructions.md is filled in")
         # GitHub uses the first CODEOWNERS it finds, in this order

@@ -12,7 +12,7 @@ and one named test before any code is written.
 | --- | --- | --- |
 | Unit | Domain and service rules, edge cases | JUnit 5, AssertJ, Mockito where useful. No Spring context. |
 | Web slice | HTTP mapping, validation, status codes, error bodies | `@WebMvcTest` with MockMvc; mock the service |
-| Integration | Wiring, persistence, transactions, serialization | `@SpringBootTest`; Testcontainers for the real database or broker |
+| Integration | Wiring, serialization; persistence and transactions if the service has a data store | `@SpringBootTest`; Testcontainers for the real database or broker the service uses |
 | Contract | Assumptions about another service | OpenAPI or schema validation; consumer and provider contract tests where they exist |
 
 ## Choosing a level

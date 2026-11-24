@@ -34,5 +34,6 @@ stop and report it; never look for a way around it.
 - Never edit your own instructions, skills, hooks or `.github/devgent.yml` unless the
   approved plan names those files.
 
-Conventions for this codebase are in `.github/copilot-instructions.md`. Limits (slice cap, tier
+Conventions for this codebase are in `.github/copilot-instructions.md`. Where they disagree with
+a skill, the conventions win; they never relax a rule above or a gate. Limits (slice cap, tier
 path rules) are in `.github/devgent.yml`. The human guide is `README.md`.

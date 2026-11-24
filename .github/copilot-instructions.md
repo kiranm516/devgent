@@ -6,7 +6,8 @@ short: procedures belong in .github/skills, checks belong in scripts. -->
 ## Stack
 
 - Java TODO (e.g. 21), Spring Boot TODO (e.g. 3.x), Gradle wrapper (`./gradlew`).
-- Database TODO; migrations with TODO (Flyway: `src/main/resources/db/migration`).
+- Data store: TODO (`none`, or the database and its migration tool, e.g. PostgreSQL with Flyway
+  in `src/main/resources/db/migration`).
 
 ## Commands
 

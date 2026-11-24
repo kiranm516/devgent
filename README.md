@@ -11,6 +11,7 @@ This repository is the kit. You install it into each service repository and upda
 - [Update](#update)
 - [Doctor](#doctor)
 - [What is shared and what is yours](#what-is-shared-and-what-is-yours)
+- [Writing your own skill](#writing-your-own-skill)
 - [Using it](#using-it)
 - [Examples](docs/examples.md): worked use cases, from a small fix to a T2 migration
 - [Gates](#gates)
@@ -82,6 +83,34 @@ It exits non-zero when there is a problem, so it can run in a setup script. `--o
 | **Yours** (per ticket) | `docs/agent-work/<ticket-id>/` | Never touched |
 
 Your own agents, skills and workflows next to the kit's are left alone. The kit's four skill folders and `docs/agent-work/_templates/` belong to it whole: if you add a file inside one, install and update stop and list it instead of deleting it.
+
+## Writing your own skill
+
+The kit ships four skills as a baseline, not a complete set. Add your team's own in
+`.github/skills/<name>/SKILL.md`, next to the kit's. Each kit skill is an example of one kind:
+
+| Kind | Example | Shape |
+| --- | --- | --- |
+| How to work | `minimal-change` | A decision ladder and the limits it never crosses |
+| Design checklist | `spring-rest-api-design` | What a plan section must state |
+| Technique | `spring-boot-testing` | A table for choosing, then rules for doing |
+| Review pass | `secure-api-review` | What to look for, each tied to a concrete failure |
+
+A skill is worth writing when all three are true:
+
+1. It says something an agent would not do by default in your repository.
+2. Each line can be a concrete failure or a line in the plan. "Write clean code" cannot.
+3. You can say which agent uses it and at which step.
+
+Otherwise it goes somewhere else: formatting, naming and layering rules go in your build's
+linters, and one-line conventions go in `.github/copilot-instructions.md`.
+
+- The agents name only the kit's skills, so yours is found by its `description`: say what it
+  covers and when to use it ("Use when a change touches an outbound HTTP client").
+- Keep it to about one page. Write rules, not explanations.
+- To change what a kit skill says for your repository, do not edit it: write the rule in
+  `.github/copilot-instructions.md`. Where the two disagree, your conventions win. They cannot
+  relax a gate.
 
 ## Using it
 
