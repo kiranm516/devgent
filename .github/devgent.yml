@@ -2,10 +2,13 @@
 # limit is itself a reviewed (T2) pull request.
 #
 # Parsed by .github/hooks/devgent/config.py, which accepts plain maps, lists
-# and scalars only (no anchors, multi-line strings or flow maps).
+# and scalars only (no anchors, multi-line strings or flow maps). A key left out
+# takes the kit's default (except `tier_rules`, which is required); `./devgent doctor`
+# lists those, and any key the kit does not read.
 version: 1
 
-# Each ticket keeps its artifacts in <artifact_root>/<ticket-id>/.
+# Each ticket keeps its artifacts in <artifact_root>/<ticket-id>/. Keep this value: the
+# kit installs its templates here and the agent files and CODEOWNERS name this folder.
 artifact_root: docs/agent-work
 
 # `./devgent start` gives each ticket its own git worktree, so several tickets can
@@ -30,7 +33,7 @@ wip:
 
 review:
   max_plan_objections: 5
-  max_fix_rounds: 2   # guidance for the reviewer agent; not machine-checked
+  max_fix_rounds: 2   # review rounds after the first; one more fails the `review` gate
 
 # Host names (substrings) agents may never call, e.g. "api.prod.example.com".
 production_hosts: []

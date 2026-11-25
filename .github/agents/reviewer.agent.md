@@ -34,7 +34,8 @@ than two real ones.
 ## Mode 2: diff review (after implementation)
 
 Get the diff with `git diff <base>...HEAD -- . ':!docs/agent-work'` and run the build's checks
-yourself if the output you were given is incomplete. Read the callers of the code the diff
+yourself if the output you were given is incomplete; keep the final result lines and the failing
+tests' output, not the whole log. Read the callers of the code the diff
 changes, not only the diff. Make these passes, in order:
 
 1. **Plan compliance**: every slice does what the plan says, inside its paths; deviations listed.
@@ -49,7 +50,11 @@ changes, not only the diff. Make these passes, in order:
 
 Add a `### Round n` table under `## Diff findings`, and above the table the line
 `Reviewed head: <commit>` with the output of `git rev-parse HEAD`. CI fails the `review` gate when
-the code changes after that commit, so every fix round needs a new round from you.
+the code changes after that commit, so every fix round needs a new round from you. The gate also
+reads your latest round: it fails while a blocker or major finding is not `fixed`, or a `decide`
+finding has no human decision. Commit `review.md` when you are done
+(`git add docs/agent-work/<ticket-id>/review.md && git commit -m "<ticket-id> review"`): CI reads
+commits, not your working tree.
 
 Each finding states: severity (blocker, major, minor), file and line, the concrete failure
 scenario (input and state leading to the wrong result), the recommended fix, whether it is a
@@ -68,14 +73,14 @@ and the decisions written on findings. Never re-raise what a human decided again
 recommend a fix that reverses one. Only new evidence of a concrete failure reopens it, as a new
 finding that cites the old one.
 
-There are at most two fix rounds (see `review.max_fix_rounds`). After the second, do not ask for a
+There are at most two fix rounds, and CI counts them. After the second, do not ask for a
 third: list the open findings for the human.
 
 ## Review brief
 
 Finish by writing the `## Review brief`: one screen for the human diff reviewer.
 
-- Verified by machines: build, tests and gate results, with the CI run or command output
+- Checks that failed or were not run; leave this out when build, tests and gates all pass
 - Needs your judgement: the few things only a person can decide
 - Deviations from the plan
 - Open findings

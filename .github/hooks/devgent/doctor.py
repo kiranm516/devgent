@@ -46,6 +46,9 @@ class Doctor:
                      "run `./devgent update --force` to restore it; change shared files in the kit, not here")
         if not changed:
             self.add(OK, "%d shared files match the installed version" % len(manifest.get("files", {})))
+        if manifest.get("ref"):
+            self.add(INFO, "pinned to %s; `./devgent update --ref <tag>` moves it" % manifest["ref"])
+            return
         if self.offline or not manifest.get("commit") or os.path.isdir(manifest.get("source") or ""):
             return
         code, out, _ = self._run(["git", "ls-remote", manifest["source"], "HEAD"], timeout=10)
@@ -66,6 +69,22 @@ class Doctor:
         except config.ConfigError as exc:
             self.add(FAIL, str(exc), "fix %s; the kit's default is a working example" % config.SETTINGS_PATH)
             loaded = None
+        if loaded:
+            if loaded.unknown:
+                self.add(WARN, "%s has keys the kit does not read: %s"
+                         % (config.SETTINGS_PATH, ", ".join(sorted(loaded.unknown))),
+                         "check the spelling against the kit's default file, or remove them")
+            if loaded.defaulted:
+                self.add(INFO, "%s leaves out %s; the kit's defaults apply"
+                         % (config.SETTINGS_PATH, ", ".join(sorted(loaded.defaulted))))
+            if loaded.version not in (None, config.SUPPORTED_VERSION):
+                self.add(WARN, "%s says version %s; this kit reads version %s"
+                         % (config.SETTINGS_PATH, loaded.version, config.SUPPORTED_VERSION),
+                         "run `./devgent update`, or set `version: %s`" % config.SUPPORTED_VERSION)
+            if loaded.artifact_root != config.DEFAULTS["artifact_root"]:
+                self.add(WARN, "artifact_root is %s, but the templates, agent files and CODEOWNERS use %s"
+                         % (loaded.artifact_root, config.DEFAULTS["artifact_root"]),
+                         "set `artifact_root: %s`; another folder is not supported" % config.DEFAULTS["artifact_root"])
         if loaded and not loaded.production_hosts:
             self.add(WARN, "production_hosts is empty, so no production endpoint is blocked",
                      "list your production host names in %s" % config.SETTINGS_PATH)

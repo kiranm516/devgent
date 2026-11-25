@@ -9,6 +9,22 @@ import re
 
 SETTINGS_PATH = ".github/devgent.yml"
 TIERS = ("T0", "T1", "T2")
+SUPPORTED_VERSION = 1
+# Used when the settings file leaves a key out, so a kit update that adds a setting
+# does not break repositories whose file predates it. `tier_rules` has no default:
+# a missing rule set would silently remove every tier floor.
+DEFAULTS = {
+    "artifact_root": "docs/agent-work",
+    "slice": {"max_production_lines": 100, "production_paths": ["**/src/main/**"]},
+    "review": {"max_plan_objections": 5, "max_fix_rounds": 2},
+}
+# Every key the kit reads; None means the value is not a map with fixed keys.
+KNOWN = {
+    "version": None, "artifact_root": None, "production_hosts": None, "tier_rules": None, "wip": None,
+    "worktrees": ("dir",),
+    "slice": ("max_production_lines", "production_paths"),
+    "review": ("max_plan_objections", "max_fix_rounds"),
+}
 
 
 class ConfigError(Exception):
@@ -181,6 +197,29 @@ def matches(path, patterns):
 
 class Settings:
     def __init__(self, data):
+        data = dict(data)
+        self.defaulted = []  # keys the file leaves out, filled from DEFAULTS
+        self.unknown = []    # keys the kit does not read: usually a typo
+        for key, default in DEFAULTS.items():
+            if not isinstance(default, dict):
+                if data.get(key) is None:
+                    data[key] = default
+                    self.defaulted.append(key)
+                continue
+            section = data.get(key) or {}
+            if not isinstance(section, dict):
+                raise ConfigError("invalid %s: `%s` must be a map" % (SETTINGS_PATH, key))
+            data[key] = section = dict(section)
+            for name, value in default.items():
+                if section.get(name) is None:
+                    section[name] = value
+                    self.defaulted.append("%s.%s" % (key, name))
+        for key, value in data.items():
+            if key not in KNOWN:
+                self.unknown.append(key)
+            elif KNOWN[key] and isinstance(value, dict):
+                self.unknown += ["%s.%s" % (key, name) for name in value if name not in KNOWN[key]]
+        self.version = data.get("version")
         try:
             self.artifact_root = str(data["artifact_root"]).strip("/")
             self.slice_cap = int(data["slice"]["max_production_lines"])
@@ -197,7 +236,9 @@ class Settings:
                 raise TypeError("worktrees")
             # where `devgent start` puts a ticket's checkout; None means next to the main checkout
             self.worktrees_dir = str(worktrees.get("dir") or "").strip() or None
-        except (KeyError, TypeError, ValueError) as exc:
+        except KeyError as exc:
+            raise ConfigError("invalid %s: the required key `%s` is missing" % (SETTINGS_PATH, exc.args[0]))
+        except (TypeError, ValueError) as exc:
             raise ConfigError("invalid %s: %r" % (SETTINGS_PATH, exc))
         _strings("slice.production_paths", self.production_paths)
         _strings("production_hosts", self.production_hosts)

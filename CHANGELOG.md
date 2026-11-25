@@ -1,0 +1,55 @@
+# Changelog
+
+What each version of the kit changes for a service repository. A release is a git tag;
+`./devgent update --ref <tag>` installs one and stays on it. "Settings" says whether
+`.github/devgent.yml` needs a change: a key the file leaves out takes the kit's default, so an
+update never requires one unless this file says so.
+
+## Unreleased
+
+Settings: none required. `review.max_fix_rounds` is now enforced (it was guidance), and a plan
+already in flight must name every requirement on a slice's `Covers` line to pass `structure`.
+
+### Flow
+
+- An accepted slice can be reopened for a fix round: `./devgent slice start S-01 --reopen "F-01"`.
+  Human only. Before this, review findings found after acceptance could not be fixed without an
+  override.
+- `./devgent slice review` refuses while the slice has uncommitted work, a commit without the
+  `Slice:` trailer, a file outside its paths, or more production lines than the cap. These used to
+  surface only in CI, after the push.
+- `./devgent slice review S-01 -m "<report>"` writes the implementer's report to `log.md`. Agents
+  no longer edit `log.md` for it. `status` and `view` show the report.
+- The driver starts every slice; the implementer checks that it is started.
+- `./devgent status` prints the slice cap and the active slice's goal, covers, paths and exit check.
+- `./devgent check` says when the ticket folder has uncommitted changes it did not read.
+- `./devgent tier --paths <files>` gives the tier floor for a list of files, for triage.
+- `./devgent view --md` prints a summary for the pull request description.
+
+### Gates
+
+- `review` reads the latest round: it fails while a blocker or major finding is not `fixed`, a
+  `decide` finding has no decision, or there are more fix rounds than `review.max_fix_rounds`.
+- `structure` requires every requirement to be covered by a slice, directly or through a scenario.
+- `./devgent override slice-size:S-03 <reason>` (or `slice-paths:S-03`) waives one slice and leaves
+  the gate checking the others.
+- `base_commit` is no longer required in the plan's front matter.
+
+### Settings, install and update
+
+- Missing settings take defaults (all but `tier_rules`). `doctor` lists defaulted keys, keys the
+  kit does not read, a `version` it does not know, and an `artifact_root` other than
+  `docs/agent-work`, which is not supported.
+- `./devgent update --ref <tag or branch>` pins the kit; `doctor` reports the pin.
+
+### Prompts and templates
+
+- `AGENTS.md` no longer tells roles without a shell to run commands, and lets the scout triage
+  before a ticket folder exists.
+- Build output: agents report the exact command and its final result lines, plus failing tests'
+  output, not the whole log. The command examples in `copilot-instructions.md` run quietly; that
+  file is yours, so copy the change if you want it.
+- Plan template: a `## Triage` section for the scout's report; scenario classes only where they
+  apply; "None." is a valid decision list; slices no longer repeat the test matrix in a `Tests:`
+  line.
+- The review brief lists checks only when they failed or were not run.

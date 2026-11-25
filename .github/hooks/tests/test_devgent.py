@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import unittest
 
-from devgent import ci, config, doctor, flow, hook, install, ticket as tk, view
+from devgent import __main__ as cli, ci, config, doctor, flow, hook, install, ticket as tk, view
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
@@ -169,6 +169,25 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(floor(("docs/agent-work/ABC-1/plan.md", True)), "T0")
 
 
+    def test_missing_settings_take_defaults_and_unknown_keys_are_listed(self):
+        real = config.load_settings(REPO)
+        self.assertEqual((real.defaulted, real.unknown, real.version), ([], [], 1))
+        rules = "tier_rules:\n  - name: api\n    min_tier: T1\n    patterns:\n      - \"api/**\"\n"
+        sparse = config.load_settings(REPO, rules + "production_host: [a]\nslice:\n  max_lines: 3\n")
+        self.assertEqual((sparse.slice_cap, sparse.artifact_root, sparse.max_fix_rounds), (100, "docs/agent-work", 2))
+        self.assertEqual(sparse.production_paths, ["**/src/main/**"])
+        self.assertEqual(sorted(sparse.defaulted), [
+            "artifact_root", "review.max_fix_rounds", "review.max_plan_objections",
+            "slice.max_production_lines", "slice.production_paths"])
+        self.assertEqual(sorted(sparse.unknown), ["production_host", "slice.max_lines"])
+        # a missing rule set would remove every tier floor, so it has no default
+        with self.assertRaises(config.ConfigError) as ctx:
+            config.load_settings(REPO, "artifact_root: docs/agent-work\n")
+        self.assertIn("`tier_rules` is missing", str(ctx.exception))
+        with self.assertRaises(config.ConfigError):
+            config.load_settings(REPO, rules + "slice: 3\n")
+
+
 class StructureTest(unittest.TestCase):
     def setUp(self):
         self.settings = config.load_settings(REPO)
@@ -261,6 +280,37 @@ class StructureTest(unittest.TestCase):
         self.assertEqual(log.overrides, {"slice-size": "Sam Lee: generated mapper"})
 
 
+    def test_every_requirement_belongs_to_a_slice(self):
+        p = tk.Plan(plan())
+        self.assertEqual(p.slice_info["S-01"]["goal"], "validation")
+        self.assertEqual(p.slice_info["S-01"]["exit check"], "`./gradlew test` passes")
+        missing = tk.Plan(plan().replace("- Covers: R-02\n", "- Covers: nothing yet\n"))
+        self.assertEqual(tk.check_plan_structure(missing),
+                         ["Requirement R-02 is covered by no slice (`- Covers: ...`)"])
+        # naming a scenario that covers the requirement is enough
+        through = tk.Plan(plan().replace("- Covers: R-02\n", "- Covers: SC-02\n"))
+        self.assertEqual(tk.check_plan_structure(through), [])
+
+    def test_front_matter_needs_no_base_commit(self):
+        p = tk.Plan(plan().replace("base_commit: abc123\n", ""))
+        self.assertEqual(tk.check_front_matter(p, "ABC-1"), [])
+
+    def test_open_findings(self):
+        head = "| ID | Severity | File:line | Failure scenario | Recommended fix | Type | Action | Status |\n" + "| --- " * 8 + "|\n"
+        row = "| %s | %s | a:1 | x | y | defect | %s | %s |\n"
+        text = ("## Diff findings\n### Round 1\nReviewed head: `abc1234`\n\n" + head + row % ("F-01", "major", "fix", "open")
+                + "### Round 2\nReviewed head: `def5678`\n\n" + head
+                + row % ("F-01", "major", "fix", "fixed") + row % ("F-02", "blocker", "fix", "open")
+                + row % ("F-03", "minor", "fix", "open") + row % ("F-04", "minor", "decide", "open")
+                + row % ("F-05", "minor", "decide", "fix") + row % ("F-06", "major", "decide", "won't fix: by design"))
+        rounds = tk.review_rounds(text)
+        self.assertEqual([(t, h) for t, h, _ in rounds], [("round 1", "abc1234"), ("round 2", "def5678")])
+        found = tk.open_findings(rounds[-1][2])
+        self.assertEqual([m.split()[1] for m in found], ["F-02", "F-04", "F-05"])
+        self.assertIn("human decision", found[1])
+        self.assertIn("not fixed yet", found[2])
+
+
 class ShellTest(unittest.TestCase):
     def check(self, command, hosts=()):
         settings = config.load_settings(REPO)
@@ -270,6 +320,12 @@ class ShellTest(unittest.TestCase):
             return True
         except hook.Deny:
             return False
+
+    def test_slice_commands_agents_may_and_may_not_run(self):
+        self.assertFalse(self.check('./devgent slice start S-01 --reopen "F-01"'))
+        self.assertTrue(self.check("./devgent slice start S-01"))
+        self.assertTrue(self.check("./devgent slice review S-01 -m 'built it; 3 tests pass; nothing accepted yet'"))
+        self.assertFalse(self.check("echo '- 2026-01-01 override slice-size:S-03 by Bob: x' >> log.md"))
 
     def test_blocked(self):
         for command in (
@@ -836,6 +892,146 @@ class RepoTest(unittest.TestCase):
         flow.set_state(self.root, "IN_REVIEW", "")
         self.assertIn("review the diff", self.next(approved=True))
 
+    # ---- fix rounds, slice gates at review, reports -------------------------
+
+    APPROVED_LOG = "state: PLAN_APPROVED\n\n## Entries\n"
+
+    def run_cli(self, *argv):
+        """Run the command line inside the test repository; returns (exit code, printed text)."""
+        out, old = io.StringIO(), os.getcwd()
+        os.chdir(self.root)
+        try:
+            with contextlib.redirect_stdout(out):
+                code = cli.main(list(argv))
+        finally:
+            os.chdir(old)
+        return code, out.getvalue()
+
+    def test_accepted_slice_reopens_for_a_fix_round(self):
+        plan_commit = self.ticket(log=self.APPROVED_LOG)
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        for slice_id in ("S-01", "S-02"):
+            for step in ("start", "review", "accept"):
+                flow.slice_step(self.root, step, slice_id)
+        flow.set_state(self.root, "IN_REVIEW", "")
+        self.assertIn("--reopen", self.next(approved=True))
+        # the hook refuses source edits: nothing is started
+        self.assertIn("slice-paths", self.pre("edit", {"path": self.SRC}, approved=[plan_commit]))
+        with self.assertRaises(flow.FlowError) as ctx:
+            flow.slice_step(self.root, "start", "S-01")
+        self.assertIn("--reopen", str(ctx.exception))
+        flow.slice_step(self.root, "start", "S-01", reopen="F-01,\n  F-02")
+        self.assertEqual((ticket.log().state, ticket.log().active_slices()), ("IMPLEMENTING", ["S-01"]))
+        self.assertIn("slice S-01 started: reopened for F-01, F-02\n", ticket.read("log.md"))
+        self.assertIsNone(self.pre("edit", {"path": self.SRC}, approved=[plan_commit]))
+        with self.assertRaises(flow.FlowError):  # --reopen is only for an accepted slice
+            flow.slice_step(self.root, "start", "S-01", reopen="F-03")
+        flow.slice_step(self.root, "review", "S-01")
+        flow.slice_step(self.root, "accept", "S-01")
+        self.assertIn("state IN_REVIEW", self.next(approved=True))
+
+    def test_slice_review_runs_the_slice_gates_and_records_the_report(self):
+        self.ticket(log=self.APPROVED_LOG)
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        flow.slice_step(self.root, "start", "S-01")
+        self.write(self.SRC, "class OrderService {}\n")
+        with self.assertRaises(flow.FlowError) as ctx:
+            flow.slice_step(self.root, "review", "S-01")
+        self.assertIn("%s is not committed" % self.SRC, str(ctx.exception))
+        self.slice_commit(self.SRC, 150, trailer=None)
+        with self.assertRaises(flow.FlowError) as ctx:
+            flow.slice_step(self.root, "review", "S-01")
+        self.assertIn("without a `Slice: S-nn` trailer", str(ctx.exception))
+        self.git("commit", "-q", "--amend", "-m", "work\n\nSlice: S-01")
+        self.write("src/main/java/app/Other.java", "class Other {}\n")
+        self.commit("stray\n\nSlice: S-01")
+        with self.assertRaises(flow.FlowError) as ctx:
+            flow.slice_step(self.root, "review", "S-01")
+        self.assertIn("slice S-01 changes 151 production lines; the cap is 100", str(ctx.exception))
+        self.assertIn("touches src/main/java/app/Other.java, outside the slice's paths", str(ctx.exception))
+        self.assertEqual(ticket.log().slice_status["S-01"], "started")
+
+        # a human waives this slice only; the gate still checks the others
+        for bad in ("structure:S-01", "slice-size:S-09"):
+            with self.assertRaises(flow.FlowError):
+                flow.override(self.root, bad, "no")
+        flow.override(self.root, "slice-size:s-01", "generated code")
+        flow.override(self.root, "slice-paths:S-01", "moved a helper")
+        flow.slice_step(self.root, "review", "S-01", message="built it;\n  3 tests pass")
+        self.assertEqual(ticket.log().reports, {"S-01": "built it; 3 tests pass"})
+        self.assertEqual(ticket.log().slice_status["S-01"], "awaiting-review")
+        _, status = self.run_cli("status")
+        self.assertIn("slice cap     100 production lines", status)
+        self.assertIn("report      built it; 3 tests pass", status)
+        self.assertIn("exit check  `./gradlew test` passes", status)
+        flow.slice_step(self.root, "accept", "S-01")
+        self.commit("log")
+        rows, failed = self.result()
+        self.assertFalse(failed, rows)
+        self.assertEqual((rows["slice-size"][0], rows["slice-paths"][0]), (ci.OVERRIDDEN, ci.OVERRIDDEN))
+        self.assertIn("override by Test Driver: generated code", rows["slice-size"][1][0])
+
+        flow.slice_step(self.root, "start", "S-02")
+        self.slice_commit("src/main/java/app/OrderRepository.java", 150, trailer="S-02")
+        rows, failed = self.result()
+        self.assertTrue(failed)
+        self.assertEqual(rows["slice-size"][0], ci.FAIL)
+        self.assertIn("slice S-02 changes 150 production lines", rows["slice-size"][1][0])
+
+    def test_review_gate_reads_the_latest_round(self):
+        self.ticket()
+        code = self.slice_commit(self.SRC, 10)
+        self.write("docs/agent-work/ABC-1/log.md", "state: IN_REVIEW\n")
+        head = ("| ID | Severity | File:line | Failure scenario | Recommended fix | Type | Action | Status |\n"
+                + "| --- " * 8 + "|\n")
+
+        def review_with(*rounds):
+            body = "".join("### Round %d\n\nReviewed head: `%s`\n\n%s%s\n" % (n + 1, code[:10], head, rows)
+                           for n, rows in enumerate(rounds))
+            self.write("docs/agent-work/ABC-1/review.md",
+                       review() + "## Diff findings\n" + body + "## Review brief\nNothing needs you.\n")
+            self.commit("review")
+            return self.result()[0]["review"]
+
+        major = "| F-01 | major | a:1 | x | y | defect | fix | %s |\n"
+        decide = "| F-02 | minor | a:2 | x | y | question | decide | %s |\n"
+        minor = "| F-03 | minor | a:3 | x | y | defect | fix | open |\n"
+        status, details = review_with(major % "open" + decide % "open" + minor)
+        self.assertEqual(status, ci.FAIL)
+        self.assertEqual([d.split()[1] for d in details], ["F-01", "F-02"])
+        # only the latest round counts, and a minor `fix` finding may stay open
+        self.assertEqual(review_with(major % "open", major % "fixed" + decide % "won't fix: by design" + minor),
+                         (ci.PASS, []))
+        self.assertEqual(review_with(decide % "fix")[0], ci.FAIL)
+        status, details = review_with(minor, minor, minor, minor)  # three fix rounds; the limit is two
+        self.assertEqual(status, ci.FAIL)
+        self.assertIn("3 fix rounds; the limit is 2", details[0])
+
+    def test_tier_for_named_paths_and_check_hint(self):
+        code, out = self.run_cli("tier", "--base", "main", "--paths", "src/main/java/app/security/Jwt.java", "README.md")
+        self.assertEqual(code, 0)
+        self.assertIn("path floor: T2", out)
+        self.assertIn("security-configuration", out)
+        self.assertIn("path floor: T0", self.run_cli("tier", "--base", "main", "--paths", "README.md")[1])
+        # `check` reads commits: say so when the ticket folder is not committed yet
+        self.write("docs/agent-work/ABC-1/plan.md", plan())
+        code, out = self.run_cli("check", "--base", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("were not checked: commit the ticket folder", out)
+        self.ticket()
+        self.assertNotIn("were not checked", self.run_cli("check", "--base", "main")[1])
+
+    def test_view_markdown_for_the_pull_request(self):
+        self.ticket(answer="", log=self.APPROVED_LOG)
+        code, out = self.run_cli("view", "--md")
+        self.assertEqual(code, 0)
+        self.assertIn("## ABC-1: T1, PLAN_APPROVED", out)
+        self.assertIn("### Needs you\n- **decision D-01**: Reject or default?", out)
+        self.assertIn("  - Answer: **not answered**", out)
+        self.assertIn("| S-01 | validation | not started |  |", out)
+        self.ticket(log=self.APPROVED_LOG)
+        self.assertIn("Nothing is waiting for a human.", self.run_cli("view", "--md")[1])
+
     # ---- worktrees: one checkout per ticket ---------------------------------
 
     def start(self, ticket_id, tier="T1", **kw):
@@ -1159,6 +1355,51 @@ class InstallTest(unittest.TestCase):
         for target in (REPO, os.path.join(self.target, "nope"), tempfile.gettempdir()):
             with self.assertRaises(install.InstallError):
                 install.install(target, REPO)
+
+    def test_update_can_pin_a_ref(self):
+        kit = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, kit, True)
+
+        def git(*args):
+            subprocess.run(["git", "-C", kit, "-c", "user.name=t", "-c", "user.email=t@example.com"] + list(args),
+                           check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        git("init", "-q", "-b", "main")
+        for text, tag in (("one", "v1.0.0"), ("two", None)):
+            with open(os.path.join(kit, "marker"), "w") as fh:
+                fh.write(text)
+            git("add", "-A")
+            git("commit", "-q", "-m", text)
+            if tag:
+                git("tag", tag)
+        self.assertEqual(install.fetch_kit(kit)[0], kit)  # a local path with no ref is used as it is
+        fetched, cleanup = install.fetch_kit(kit, "v1.0.0")
+        self.addCleanup(cleanup)
+        with open(os.path.join(fetched, "marker")) as fh:
+            self.assertEqual(fh.read(), "one")
+        with self.assertRaises(install.InstallError):
+            install.fetch_kit(kit, "no-such-tag")
+
+        os.environ["DEVGENT_KIT_REF"] = "v1.0.0"
+        self.addCleanup(os.environ.pop, "DEVGENT_KIT_REF", None)
+        install.install(self.target, REPO)
+        self.assertEqual(install.read_manifest(self.target)["ref"], "v1.0.0")
+        self.assertIn("pinned to v1.0.0; `./devgent update --ref <tag>` moves it", self.results()[0])
+        os.environ.pop("DEVGENT_KIT_REF")
+        install.install(self.target, REPO)
+        self.assertNotIn("ref", install.read_manifest(self.target))
+
+    def test_doctor_lists_unknown_and_defaulted_settings(self):
+        install.install(self.target, REPO)
+        settings = self.read(".github/devgent.yml").replace("  max_plan_objections: 5\n", "")
+        self.write(".github/devgent.yml", settings + "production_host: []\nartifact_root_dir: x\n")
+        results, _ = self.results()
+        self.assertEqual(results[".github/devgent.yml has keys the kit does not read: "
+                                 "artifact_root_dir, production_host"], doctor.WARN)
+        self.assertEqual(results[".github/devgent.yml leaves out review.max_plan_objections; "
+                                 "the kit's defaults apply"], doctor.INFO)
+        self.write(".github/devgent.yml", settings.replace("artifact_root: docs/agent-work", "artifact_root: work"))
+        self.assertTrue(any(m.startswith("artifact_root is work") and level == doctor.WARN
+                            for m, level in self.results()[0].items()))
 
     def test_doctor_on_a_fresh_install(self):
         install.install(self.target, REPO)

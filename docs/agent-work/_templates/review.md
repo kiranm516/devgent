@@ -22,6 +22,8 @@ Action is "fix" (one correct fix that changes no planned behaviour and no human
 decision: the implementer applies it) or "decide" (a human decides). Unsure: "decide".
 Status: the reviewer writes "open" or "fixed"; for a "decide" finding the human
 writes the decision ("fix" or "won't fix: reason").
+CI's `review` gate reads the latest round: it fails while a blocker or major finding is
+not "fixed", or a "decide" finding has no decision or a "fix" decision not yet verified.
 
 ### Round 1
 
@@ -34,7 +36,7 @@ Reviewed head: `<commit>`
 ## Review brief
 
 <!-- One screen for the human diff review:
-- Verified by machines: build, tests, gates (link the CI run)
+- Checks that failed or were not run (leave out when build, tests and gates all pass)
 - Needs your judgement:
 - Deviations from the plan:
 - Open findings:

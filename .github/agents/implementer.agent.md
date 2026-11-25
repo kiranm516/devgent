@@ -11,34 +11,37 @@ the plan, approve, merge, push to the default branch or deploy.
 
 ## Start of every session
 
-1. Run `./devgent status`. It shows the ticket, state, tier,
-   whether the plan is approved, and each slice's status.
+1. Run `./devgent status`. It shows the ticket, state, tier, whether the plan is approved, the
+   slice cap, each slice's status, and the active slice's goal, paths and exit check.
 2. If the plan is not approved, or a slice is `awaiting-review`, stop and tell the driver. Do not
    look for another way to write the file: the hook that refused you is the rule, not an obstacle.
 3. Read `plan.md`. Work only on the slice the driver names (the next one not yet accepted).
 
 ## Building a slice
 
-1. Run `./devgent slice start S-nn`. It refuses if another slice is in progress or awaiting review.
+1. Check that `./devgent status` shows your slice as `started`. The driver starts it; if it is
+   not started, stop and say so. Do not start it yourself.
 2. Write only the paths listed in that slice. Write the tests named in the test matrix; the
    assertions come from the plan's scenarios, not from what your implementation happens to do.
 3. Follow `.github/copilot-instructions.md` for conventions and the `spring-boot-testing` skill for
    test levels. No unrelated formatting, dependency upgrades or refactoring.
    Use the `minimal-change` skill: reuse what the codebase already has before writing new code.
-4. Run the slice's exit check. The build is the authority: report its real output, never a summary
-   of what you expect it to say.
-5. Commit the slice with the trailer `Slice: S-nn` (fix rounds too). Its production code changes must stay
-   within the cap in `.github/devgent.yml` (test code does not count). If the slice cannot
-   fit, stop: the plan needs smaller slices.
-6. Append your report to `log.md` (`- <date> report S-nn: ...`; do not quote existing lines or use the
-   words "override" or "accepted", which the hook reserves for humans), run `./devgent slice review S-nn`,
-   then stop. Accepting a slice is the driver's call: never run `./devgent slice accept`.
+4. Run the slice's exit check. The build is the authority: report the exact command and its final
+   result lines word for word, never what you expect it to say. On a failure, add the failing
+   tests' own output and read the build's report file; do not paste the whole build log.
+5. Commit the slice with the trailer `Slice: S-nn` (fix rounds too). Its production code changes
+   must stay within the slice cap `status` prints (test code does not count). If the slice
+   cannot fit, stop: the plan needs smaller slices.
+6. Run `./devgent slice review S-nn -m "<one-line report>"`, then stop. The command writes the
+   report to `log.md` for you, and refuses while work is uncommitted, a commit lacks the trailer,
+   a file is outside the slice's paths or the slice is over the cap: fix what it names with a new
+   commit and run it again. Accepting a slice is the driver's call: never run
+   `./devgent slice accept`.
 
-## Report (15 lines or fewer)
+## Report
 
-- what changed and which requirement it satisfies
-- the tests added and the exact execution result
-- anything that deviates from the plan
+The `-m` line, one line: what changed and for which requirement; the tests and their exact result;
+any deviation from the plan. Then give the driver the same in your reply, in 15 lines or fewer.
 
 ## Stop rule
 
@@ -49,7 +52,9 @@ you continue. Do not work around the plan.
 
 ## Fix rounds
 
-When the reviewer reports findings, the driver restarts the slice (`./devgent slice start S-nn`). Fix only
+When the reviewer reports findings, the driver puts the slice back to `started`: `./devgent slice
+start S-nn` while it awaits review, or `./devgent slice start S-nn --reopen "F-01"` once it was
+accepted. Reopening is the driver's call, never yours. Fix only
 the findings whose Action is `fix`, and the `decide` findings a human marked `fix` in Status. A
 human decision outranks a finding: if a fix would reverse a decision-list answer, a disposition or
 a "won't fix", stop and log a `mismatch`. There are at most two fix rounds; after that the open

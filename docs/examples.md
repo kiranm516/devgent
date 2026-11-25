@@ -71,22 +71,23 @@ higher floor and the hook refuses the write. Start again at that tier; only a hu
 
 ```bash
 # In Copilot CLI: "Use the scout agent to triage ORD-142: <ticket text>"  ->  proposes T1
+./devgent tier --paths src/main/java/com/acme/orders/OrderController.java   # the floor for the scout's file list
 ./devgent start ORD-142 --tier T1      # its own worktree: ORD-150 above keeps running next door
 cd ../orders.worktrees/ORD-142
-# "Use the architect agent to write the plan for ORD-142"
+# "Use the architect agent to write the plan for ORD-142"   -> it pastes the scout's report under ## Triage
 # "Use the reviewer agent to challenge the plan"
-./devgent check                        # lists what the plan still lacks
+./devgent status                       # names what the plan still lacks
 ```
 
 The plan the architect writes looks like this. The IDs are what the gates read: every `R-nn` needs
-a scenario, every `SC-nn` a named test, every slice its paths, every decision a recommendation.
+a scenario and a slice, every `SC-nn` a named test, every slice its paths, every decision a
+recommendation.
 
 ````markdown
 ---
 ticket: ORD-142
 tier: T1
 plan_version: 1
-base_commit: 4be1c07
 ---
 
 # Plan: ORD-142
@@ -140,13 +141,11 @@ calls the same method, which gains the status check.
 ### S-01: status check in the service
 - Covers: R-01, R-02, SC-02
 - Paths: `src/main/java/com/acme/orders/OrderService.java`, `src/test/java/com/acme/orders/**`
-- Tests: OrderServiceTest.shippedOrderIsNotCancellable
 - Exit check: `./gradlew test --tests '*OrderServiceTest'` passes
 
 ### S-02: customer endpoint
 - Covers: R-01, R-03, SC-01, SC-03
 - Paths: `src/main/java/com/acme/orders/OrderController.java`, `src/test/java/com/acme/orders/**`, `README.md`
-- Tests: OrderCancelIT.ownerCancelsPaidOrder, OrderControllerTest.otherCustomersOrderIsNotFound
 - Exit check: `./gradlew check` passes
 
 ## Decision list
@@ -164,7 +163,9 @@ calls the same method, which gains the status check.
 
 ```bash
 git add docs/agent-work/ORD-142 && git commit -m "ORD-142 plan" && git push -u origin ORD-142
+./devgent check                        # the gates CI will run, on what is committed
 gh pr create --draft --fill
+./devgent view --md | gh pr edit --body-file -   # decisions and what needs an answer, in the PR itself
 ```
 
 The approver answers `D-01`, gives each objection in `review.md` a disposition, commits, then
@@ -174,22 +175,27 @@ From here `plan.md` is frozen: any edit cancels the approval.
 ### Implement, one slice at a time (driver, implementer)
 
 ```bash
-./devgent slice start S-01
+./devgent slice start S-01             # the driver starts every slice
 # "Use the implementer agent to build S-01"   -> it commits with a `Slice: S-01` trailer
-./devgent slice review S-01            # the implementer runs this when its commit is in
-# you read the slice's diff
+./devgent slice review S-01 -m "status check in cancel (R-01, R-02); OrderServiceTest 4 passed; no deviation"
+                                       # the implementer runs this when its commit is in
+./devgent status                       # shows the report; you read the slice's diff
 ./devgent slice accept S-01            # human only
 ./devgent slice start S-02             # refused until S-01 is accepted
 ```
 
 While S-01 is active the hook refuses any write outside its `Paths`, so the implementer cannot
-drift into the controller early.
+drift into the controller early. `slice review` refuses while work is uncommitted, a commit lacks
+the trailer, a file is outside the slice's paths or the slice is over the cap, so those surface
+before the push and not in CI.
 
 ### Review and merge (reviewer, approver)
 
 ```bash
 ./devgent state IN_REVIEW
-# "Use the reviewer agent to review the diff"  -> findings, the reviewed commit and a brief in review.md
+# "Use the reviewer agent to review the diff"  -> findings, the reviewed commit and a brief in review.md,
+#                                                 committed by the reviewer
+git add docs/agent-work/ORD-142 && git commit -m "ORD-142 log"   # log.md, if it has uncommitted entries
 ./devgent check
 gh pr ready
 ```
@@ -301,14 +307,25 @@ implementer applies it) or `decide`:
 ```markdown
 | ID | Severity | File:line | Failure scenario | Recommended fix | Type | Action | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| F-01 | high | `OrderService.java:118` | Two concurrent cancels both publish `OrderCancelled` | Optimistic lock on `Order.version` | defect | fix | open |
-| F-02 | medium | `OrderController.java:74` | A cancel by support staff is rejected as "not the owner" | Allow the `SUPPORT` role | question | decide | open |
+| F-01 | major | `OrderService.java:118` | Two concurrent cancels both publish `OrderCancelled` | Optimistic lock on `Order.version` | defect | fix | open |
+| F-02 | minor | `OrderController.java:74` | A cancel by support staff is rejected as "not the owner" | Allow the `SUPPORT` role | question | decide | open |
 ```
 
 `F-02` appears under **Needs you** in `./devgent view`. A human replaces `open` in its Status cell
-with `fix` or `won't fix: support uses the admin API`. For the fixes, the driver restarts the slice
-with `./devgent slice start S-02`. After two fix rounds the open findings go to the human rather
-than round a third time.
+with `fix` or `won't fix: support uses the admin API`. For the fixes, the driver reopens the slice,
+which by now is accepted, and names the findings:
+
+```bash
+./devgent slice start S-01 --reopen "F-01"   # human only; the state goes back to IMPLEMENTING
+# "Use the implementer agent to fix F-01 in S-01"  -> a new commit with the `Slice: S-01` trailer
+./devgent slice review S-01 -m "F-01: optimistic lock on Order.version; OrderServiceTest 5 passed"
+./devgent slice accept S-01
+./devgent state IN_REVIEW                    # then the reviewer writes round 2
+```
+
+The `review` gate fails until the latest round shows `F-01` as `fixed` and `F-02` decided (and,
+if the decision was `fix`, fixed). After two fix rounds the gate fails on a third: the open
+findings go to the human, who decides them or overrides the gate.
 
 ## 7. Waiting on another team
 
@@ -346,8 +363,15 @@ ticket        ORD-142
 state         IMPLEMENTING
 tier          T1   plan version 1
 plan approval yes
+slice cap     100 production lines per slice (net; test code does not count)
 slice S-01    accepted
 slice S-02    awaiting-review
+
+S-02: customer endpoint
+  covers      R-01, R-03, SC-01, SC-03
+  exit check  `./gradlew check` passes
+  paths       src/main/java/com/acme/orders/OrderController.java, src/test/java/com/acme/orders/**, README.md
+  report      POST /orders/{id}/cancel (R-01, R-03); OrderCancelIT and OrderControllerTest 6 passed; no deviation
 
 next: review S-02, then `./devgent slice accept S-02` (or `./devgent slice start S-02` for a fix round)
 ```
@@ -402,9 +426,10 @@ switches that checkout to the new branch instead of creating a worktree.
 | `slice-paths` | A write outside the active slice's `Paths` | Wrong slice, or the plan missed a file: see [use case 5](#5-the-plan-turns-out-to-be-wrong) |
 | `tier-floor` | The files touched need a higher tier than the plan declares | Raise the tier in `plan.md` and plan to that tier |
 | `slice-size` | A slice changed more production lines than the cap | Split the slice in the plan |
-| `structure` | The plan or the review is incomplete | `./devgent check` lists each item; `./devgent view` shows the ones that need a human |
-| `review` | The diff was not reviewed, or the code changed after the review | Run the reviewer again on the current commit |
+| `structure` | The plan or the review is incomplete | `./devgent status` names the first item and `./devgent check` lists them all once the folder is committed; `./devgent view` shows the ones that need a human |
+| `review` | The diff was not reviewed, the code changed after the review, a blocker or major finding is not fixed, or a `decide` finding is not settled | Fix or decide the findings, then run the reviewer again on the current commit |
 | `dangerous-action` | An agent tried a human-only or destructive command | Run it yourself if it is right; this gate has no override |
 
 A human can override the other gates with a reason (`./devgent override <gate> <reason>`); every
-override is read in the retrospective. Agents never look for a way around a gate.
+override is read in the retrospective. `./devgent override slice-size:S-03 <reason>` (or
+`slice-paths:S-03`) covers one slice and leaves the gate checking the others. Agents never look for a way around a gate.

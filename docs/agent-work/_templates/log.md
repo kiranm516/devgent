@@ -14,13 +14,15 @@ Entries are append-only, one line each, oldest first. `./devgent slice`, `state`
 - 2026-11-13 answer Q-01: <answer and its source>
 - 2026-11-13 slice S-01 started
 - 2026-11-13 slice S-01 awaiting-review
+- 2026-11-13 report S-01: <what changed; tests and exact result; deviations>
 - 2026-11-13 slice S-01 accepted
-- 2026-11-13 report S-01: <what changed, tests and exact result, deviations>
+- 2026-11-13 slice S-01 started: reopened for F-01, F-02
 - 2026-11-13 mismatch S-02: <finding that sends the ticket back to planning>
 - 2026-11-13 override <gate> by <human name>: <reason>
+- 2026-11-13 override slice-size:S-03 by <human name>: <reason>
 
-Hooks and CI read the `slice` and `override` lines. Only a human writes an
-override line. BLOCKED names the question waited on and its owner; ABANDONED says why.
+Hooks and CI read the `slice` and `override` lines. `./devgent slice review S-01 -m "..."`
+writes the report line. Only a human writes an override line, accepts a slice or reopens one. BLOCKED names the question waited on and its owner; ABANDONED says why.
 -->
 
 ## Retrospective

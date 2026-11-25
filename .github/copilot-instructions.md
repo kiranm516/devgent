@@ -11,12 +11,14 @@ short: procedures belong in .github/skills, checks belong in scripts. -->
 
 ## Commands
 
-- Full verification: `./gradlew check`
-- One test class: `./gradlew test --tests '*OrderServiceTest'`
+- Full verification: `./gradlew check --console=plain -q`
+- One test class: `./gradlew test --tests '*OrderServiceTest' --console=plain -q`
 - Workflow gates, as CI runs them: `./devgent check`
 
 The build pipeline is the authority for compilation, tests, formatting, static analysis and secret
-scanning. Run it and report its real output.
+scanning. Run it quietly and report the exact command with its final result lines word for word.
+When it fails, add the failing tests' output and read the report under `build/reports/`; do not
+paste the whole log.
 
 ## Layering
 

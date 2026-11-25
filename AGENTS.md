@@ -8,12 +8,13 @@ stop and report it; never look for a way around it.
 
 ## Before doing anything
 
-1. Run `./devgent status`.
+1. If you can run commands, run `./devgent status`. If you cannot, read line 1 of the ticket's
+   `log.md` for the state.
 2. Read the ticket's folder, `docs/agent-work/<ticket-id>/`: `plan.md` (the frozen contract),
    `log.md` (line 1 is the current state), `review.md` (objections and findings).
    These files are the source of truth, not the chat.
-3. No ticket folder? Stop. The driver creates one with
-   `./devgent start <ticket-id> --tier T0|T1|T2`,
+3. No ticket folder? The scout may still triage, since triage comes first. Every other role
+   stops: the driver creates the folder with `./devgent start <ticket-id> --tier T0|T1|T2`,
    which gives the ticket its own git worktree on a branch named after it. Work only inside
    that worktree; another ticket's worktree is another repository to you.
 
@@ -36,4 +37,4 @@ stop and report it; never look for a way around it.
 
 Conventions for this codebase are in `.github/copilot-instructions.md`. Where they disagree with
 a skill, the conventions win; they never relax a rule above or a gate. Limits (slice cap, tier
-path rules) are in `.github/devgent.yml`. The human guide is `README.md`.
+path rules) are in `.github/devgent.yml`; `./devgent status` prints the slice cap.

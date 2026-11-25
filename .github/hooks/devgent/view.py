@@ -208,8 +208,9 @@ def _slices_html(model):
         return "<p class='muted'>No slices yet.</p>"
     cls = {"accepted": "ok", "started": "rec", "awaiting-review": "warn"}
     cards = "".join(
-        '<li id="%s"><span class="pill %s">%s</span> <b>%s</b> %s<br><small>%s</small></li>'
-        % (sid, cls.get(status, ""), status, sid, md(goal), " ".join("<code>%s</code>" % html.escape(p) for p in paths))
+        '<li id="%s"><span class="pill %s">%s</span> <b>%s</b> %s<br><small>%s</small>%s</li>'
+        % (sid, cls.get(status, ""), status, sid, md(goal), " ".join("<code>%s</code>" % html.escape(p) for p in paths),
+           "<br>Report: %s" % md(model.log.reports[sid]) if sid in model.log.reports else "")
         for sid, goal, _, paths, status in model.slices)
     rows = []
     for row in model.change_map:
@@ -355,12 +356,56 @@ def render(settings, ticket):
             % (html.escape(ticket.id), CSS, "".join(body), JS, mermaid))
 
 
-def run(root, open_browser=False):
+def markdown(settings, ticket):
+    """The same facts as the page, as markdown short enough for a pull request description:
+    what waits for a human, the decisions, the slices with their reports, and the review."""
+    model = Model(settings, ticket)
+    plan, log = model.plan, model.log
+    cell = lambda text: " ".join((text or "").split()).replace("|", "\\|")
+    out = ["## %s: %s, %s" % (ticket.id, plan.tier, log.state or "state unknown"), ""]
+    queue = model.queue()
+    out.append("### Needs you" if queue else "Nothing is waiting for a human.")
+    out += ["- **%s %s**: %s (%s)" % (kind, ident, cell(text), how) for kind, ident, text, how in queue]
+    if plan.decisions:
+        out += ["", "### Decisions"]
+        for d in plan.decisions:
+            out.append("- **%s** %s" % (d["id"], cell(d["title"])))
+            out += ["  - %s: %s" % (letter, cell(text)) for letter, text in d["options"]]
+            out.append("  - Recommendation: %s" % (cell(d.get("recommendation")) or "none"))
+            out.append("  - Answer: %s" % (cell(d.get("answer")) or "**not answered**"))
+    if model.slices:
+        out += ["", "### Slices", "", "| Slice | Goal | Status | Report |", "| --- | --- | --- | --- |"]
+        out += ["| %s | %s | %s | %s |" % (sid, cell(goal), status, cell(log.reports.get(sid)))
+                for sid, goal, _, _, status in model.slices]
+    for gate, text in sorted(log.overrides.items()):
+        out.append("\n**Override** `%s` by %s" % (gate, text))
+    for title, head, rows in model.rounds[-1:]:
+        out += ["", "### Review: %s%s" % (title.lower(), ", reviewed at `%s`" % head if head else "")]
+        rows = [r for r in rows if r.get("id")]
+        if rows:
+            out += ["", "| ID | Severity | Where | Failure scenario | Action | Status |",
+                    "| --- | --- | --- | --- | --- | --- |"]
+            out += ["| %s |" % " | ".join(cell(r.get(k)) for k in
+                                           ("id", "severity", "file:line", "failure scenario", "action", "status"))
+                    for r in rows]
+        else:
+            out.append("No findings.")
+    if model.brief:
+        out += ["", "### Review brief", "", model.brief]
+    if model.errors:
+        out += ["", "### Not ready yet"] + ["- %s" % e for e in model.errors]
+    return "\n".join(out) + "\n"
+
+
+def run(root, open_browser=False, as_markdown=False):
     settings = config.load_settings(root)
     ticket = tk.resolve_ticket(root, settings)
     if ticket is None or ticket.plan() is None:
         print("no active ticket with a plan.md on this branch")
         return 1
+    if as_markdown:
+        print(markdown(settings, ticket), end="")
+        return 0
     folder = os.path.join(tk.state_dir(root), "view")
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, ticket.id + ".html")

@@ -3,17 +3,20 @@
 Every day
   status                         where the ticket stands and what to do next
   start <ticket-id> --tier T1    create the ticket's worktree, branch and folder (--here: this checkout)
-  tier                           tier floor the path rules set for this branch
+  tier [--paths FILE...]         tier floor the path rules set for this branch, or for the files named
   slice start|review|accept S-01 move a slice forward (one at a time)
+      review S-01 -m "<report>"  hand a committed slice over, with the implementer's one-line report
+      start S-01 --reopen "F-01" reopen an accepted slice for a fix round (human only)
   state <STATE> [reason]         set the ticket's state
-  check                          run the pull request gates locally
-  view [--open]                  one generated page: what needs you, decisions, trace, slices
+  check                          run the pull request gates locally, on what is committed
+  view [--open|--md]             one generated page: what needs you, decisions, trace, slices
+                                 (--md: a summary for the pull request, `gh pr edit --body-file -`)
   answer D-01 A [note]           write the approver's answer to a decision into plan.md
-  override <gate> <reason>       record a human override of one gate
+  override <gate> <reason>       record a human override of one gate (slice-size:S-03 for one slice)
 
 Setup
   doctor                         find problems with this repository's setup
-  update                         update the kit in this repository
+  update [--ref v1.2.0]          update the kit in this repository, optionally pinned to a tag
   install <target-repo>          install the kit into another repository
   version                        installed kit version
 """
@@ -45,14 +48,22 @@ def _parser():
         p.add_argument("--breaking-api-change", action="store_true")
         p.add_argument("--ready", action="store_true",
                        help="the pull request is not a draft: require the diff review whatever the state")
+        if name == "tier":
+            p.add_argument("--paths", nargs="+", metavar="FILE",
+                           help="files a ticket is expected to change: the floor for them, before any work exists")
     p = sub.add_parser("slice")
     p.add_argument("action", choices=["start", "review", "accept"])
     p.add_argument("slice")
+    p.add_argument("-m", "--message", help="with review: the implementer's one-line report, written to log.md")
+    p.add_argument("--reopen", metavar="FINDINGS",
+                   help="with start: reopen an accepted slice for a fix round, naming the findings")
     p = sub.add_parser("state")
     p.add_argument("state")
     p.add_argument("reason", nargs="*")
     p = sub.add_parser("view")
     p.add_argument("--open", action="store_true", help="open the page in the default browser")
+    p.add_argument("--md", action="store_true",
+                   help="print a markdown summary instead: what needs a human, decisions, slices, review brief")
     p = sub.add_parser("answer")
     p.add_argument("decision")
     p.add_argument("answer", nargs="+")
@@ -64,6 +75,8 @@ def _parser():
     p = sub.add_parser("update")
     p.add_argument("--source", help="kit location: a git URL or a local clone (default: where it was installed from)")
     p.add_argument("--force", action="store_true", help="overwrite shared files that were edited locally")
+    p.add_argument("--ref", help="tag or branch of the kit to install and stay on (default: the one installed "
+                                 "from; `--ref HEAD` goes back to the kit's default branch)")
     p = sub.add_parser("install")
     p.add_argument("target")
     p.add_argument("--force", action="store_true", help="replace files in the target that are not the kit's")
@@ -97,10 +110,13 @@ def _update(root, args):
         for rel, what in edited:
             print("  %s (%s)" % (rel, what))
         raise SystemExit("Move the change into the kit, or rerun with --force to discard it.")
-    kit, cleanup = install.fetch_kit(source)
+    ref = args.ref or (manifest or {}).get("ref")
+    ref = None if ref == "HEAD" else ref
+    kit, cleanup = install.fetch_kit(source, ref)
     try:
         # Run the fetched kit's own installer, so new files and rules apply.
-        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=os.path.join(kit, ".github", "hooks"))
+        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=os.path.join(kit, ".github", "hooks"),
+                   DEVGENT_KIT_REF=ref or "")
         command = [sys.executable, "-m", "devgent", "install", root] + (["--force"] if args.force else [])
         code = subprocess.run(command, env=env).returncode
     finally:
@@ -137,23 +153,38 @@ def main(argv=None):
             raise SystemExit("no base ref found; pass --base")
         if args.cmd == "tier":
             settings = config.load_settings(root)
-            floor, reasons = settings.tier_floor(ci._changes(root, base, args.head), args.breaking_api_change)
+            if args.paths:  # triage: the files a ticket is expected to touch, before any of them changed
+                changes = [(p.replace(os.sep, "/"), not os.path.exists(os.path.join(root, p))) for p in args.paths]
+            else:
+                changes = ci._changes(root, base, args.head)
+            floor, reasons = settings.tier_floor(changes, args.breaking_api_change)
             print("path floor: %s" % floor)
-            print("\n".join("  " + r for r in reasons) or "  no path rule matches the files changed so far")
+            print("\n".join("  " + r for r in reasons) or "  no path rule matches %s"
+                  % ("these files" if args.paths else "the files changed so far"))
             return 0
         report = ci.run(root, base, args.head, args.breaking_api_change, args.ready)
         ci.publish(report)
+        if args.cmd == "check" and args.head == "HEAD":
+            settings = config.load_settings(root)
+            if tk.git(root, "status", "--porcelain", "--", settings.artifact_root, check=False):
+                print("\nnote: `check` reads commits, as CI does. Changes under %s/ that are not committed "
+                      "were not checked: commit the ticket folder and run it again. `./devgent status` reads "
+                      "the working tree." % settings.artifact_root)
         return 1 if report.failed else 0
     if args.cmd in ("start", "new"):
         flow.start(root, args.ticket, args.tier, here=args.here, path=args.path)
     elif args.cmd == "slice":
-        flow.slice_step(root, args.action, args.slice)
+        if args.message and args.action != "review":
+            raise SystemExit("-m goes with `slice review`: it is the implementer's report")
+        if args.reopen and args.action != "start":
+            raise SystemExit("--reopen goes with `slice start`")
+        flow.slice_step(root, args.action, args.slice, message=args.message, reopen=args.reopen)
     elif args.cmd == "state":
         flow.set_state(root, args.state, " ".join(args.reason))
     elif args.cmd == "answer":
         flow.answer(root, args.decision, " ".join(args.answer))
     elif args.cmd == "view":
-        return view.run(root, args.open)
+        return view.run(root, args.open, args.md)
     elif args.cmd == "override":
         flow.override(root, args.gate, " ".join(args.reason))
     else:

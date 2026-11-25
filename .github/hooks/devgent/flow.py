@@ -87,7 +87,31 @@ def start(root, ticket_id, tier, here=False, path=None):
           % (dest, folder))
 
 
-def slice_step(root, action, slice_id):
+def _one_line(text):
+    return " ".join((text or "").split())
+
+
+def _not_ready(root, settings, ticket, plan, log, slice_id):
+    """Why `slice_id` cannot go to review yet: uncommitted work, or what the slice gates
+    would refuse in CI. Found here, the fix is one more commit; found after a push, it is
+    a history rewrite."""
+    out = []
+    for line in tk.git(root, "status", "--porcelain", "--untracked-files=all", check=False).splitlines():
+        # `tk.git` strips its output, so the first line may have lost the leading status blank
+        path = (line[3:] if line[2:3] == " " else line[2:]).split(" -> ")[-1].strip('"')
+        untracked = line.startswith("??")
+        if settings.ticket_of(path) or (untracked and not config.matches(path, plan.slices[slice_id])):
+            continue
+        out.append("%s is not committed" % path)
+    if out:
+        out.append("commit the slice with the trailer `Slice: %s` first" % slice_id)
+    base = tk.default_base(root)
+    if base:
+        out += ci.slice_errors(root, settings, plan, log, base, slice_id)
+    return out
+
+
+def slice_step(root, action, slice_id, message=None, reopen=None):
     settings, ticket = _active(root)
     slice_id = slice_id.upper()
     plan, log = ticket.plan(), ticket.log()
@@ -104,14 +128,27 @@ def slice_step(root, action, slice_id):
             raise FlowError("%s is awaiting review; accept it before starting another" % waiting[0])
         if current == "started":
             raise FlowError("%s is already started" % slice_id)
+        entry = "slice %s started" % slice_id
         if current == "accepted":
-            raise FlowError("%s is already accepted" % slice_id)
-        ticket.append_log("slice %s started" % slice_id)
+            # a fix round after the diff review: a human reopens the slice and says which findings
+            if not _one_line(reopen):
+                raise FlowError("%s is already accepted. For a fix round the driver reopens it and names the "
+                                "findings: `./devgent slice start %s --reopen \"F-01, F-02\"`" % (slice_id, slice_id))
+            entry += ": reopened for %s" % _one_line(reopen)
+        elif reopen:
+            raise FlowError("%s is not accepted (status: %s); --reopen is for a fix round on an accepted slice"
+                            % (slice_id, current or "not started"))
+        ticket.append_log(entry)
         if log.state in ("TRIAGED", "PLANNING", "PLAN_APPROVED", "IN_REVIEW", None):
             _set_state(ticket, "IMPLEMENTING", "")
     elif action == "review":
         if current != "started":
             raise FlowError("%s is not in progress (status: %s)" % (slice_id, current or "not started"))
+        problems = _not_ready(root, settings, ticket, plan, log, slice_id)
+        if problems:
+            raise FlowError("%s is not ready for review:\n  - %s" % (slice_id, "\n  - ".join(problems)))
+        if _one_line(message):
+            ticket.append_log("report %s: %s" % (slice_id, _one_line(message)))
         ticket.append_log("slice %s awaiting-review" % slice_id)
     else:
         if current != "awaiting-review":
@@ -138,8 +175,16 @@ def set_state(root, state, reason):
 
 def override(root, gate, reason):
     _, ticket = _active(root)
-    if gate not in tk.GATES:
-        raise FlowError("unknown gate %s (one of: %s)" % (gate, ", ".join(tk.GATES)))
+    name, _, scope = gate.partition(":")
+    if name not in tk.GATES:
+        raise FlowError("unknown gate %s (one of: %s)" % (name, ", ".join(tk.GATES)))
+    if scope:  # one slice only, so the gate keeps checking the others
+        plan, scope = ticket.plan(), scope.upper()
+        if name not in ("slice-size", "slice-paths"):
+            raise FlowError("only slice-size and slice-paths can be overridden for one slice (`slice-size:S-03`)")
+        if plan is None or scope not in plan.slices:
+            raise FlowError("%s is not defined in plan.md" % scope)
+        gate = "%s:%s" % (name, scope)
     if not reason.strip():
         raise FlowError("an override needs a reason")
     who = tk.git(root, "config", "user.name", check=False) or os.environ.get("USER", "unknown")
@@ -211,8 +256,8 @@ def next_step(root, settings, ticket, plan, log, approval):
     errors += tk.check_review_structure(ticket.read("review.md"), settings)
     if not approval[0]:
         if errors:
-            return ("the plan is not ready for approval (%d issues; `./devgent check` lists them). "
-                    "First: %s" % (len(errors), errors[0]))
+            return ("the plan is not ready for approval (%d issues; `./devgent check` lists them once "
+                    "the ticket folder is committed). First: %s" % (len(errors), errors[0]))
         return ("commit the plan, open a draft PR (`gh pr create --draft`) and ask the approver "
                 "for an approving review. Detail: %s" % approval[1])
     active, waiting = log.active_slices(), log.awaiting_review()
@@ -228,7 +273,8 @@ def next_step(root, settings, ticket, plan, log, approval):
     if log.state != "IN_REVIEW":
         return "all slices are accepted: `./devgent state IN_REVIEW`, then run the reviewer on the diff"
     return ("run `./devgent check`, mark the PR ready and ask the approver to review the diff; "
-            "after approval `./devgent state APPROVED`")
+            "after approval `./devgent state APPROVED`. If the reviewer left findings to fix: "
+            "`./devgent slice start S-nn --reopen \"<finding ids>\"`, then the implementer")
 
 
 def status(root):
@@ -253,8 +299,19 @@ def status(root):
     if plan and plan.tier in ("T1", "T2"):
         approval = tk.plan_approval(root, ticket)
         print("plan approval %s" % ("yes" if approval[0] else "no"))
+        print("slice cap     %d production lines per slice (net; test code does not count)" % settings.slice_cap)
         for slice_id in sorted(plan.slices):
             print("slice %-7s %s" % (slice_id, log.slice_status.get(slice_id, "not started")))
+        for slice_id in (log.active_slices() or log.awaiting_review())[:1]:
+            # the slice being worked on, so a resumed session need not search the plan for it
+            info = plan.slice_info.get(slice_id, {})
+            print("\n%s: %s" % (slice_id, info.get("goal", "")))
+            for key in ("covers", "exit check"):
+                if info.get(key):
+                    print("  %-11s %s" % (key, info[key]))
+            print("  %-11s %s" % ("paths", ", ".join(plan.slices.get(slice_id, []))))
+            if slice_id in log.reports:
+                print("  %-11s %s" % ("report", log.reports[slice_id]))
     for gate, text in sorted(log.overrides.items()):
         print("override      %s by %s" % (gate, text))
     print("\nnext: %s" % next_step(root, settings, ticket, plan, log, approval))

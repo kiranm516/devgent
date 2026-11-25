@@ -202,6 +202,9 @@ def install(target, kit=None, force=False):
 
     source, commit, version = _origin(kit)
     manifest = {"version": version, "source": source, "commit": commit, "files": files}
+    ref = os.environ.get("DEVGENT_KIT_REF")  # set by `update --ref`: the tag or branch to stay on
+    if ref:
+        manifest["ref"] = ref
     with open(os.path.join(target, MANIFEST), "w", encoding="utf-8") as fh:
         json.dump(manifest, fh, indent=2, sort_keys=True)
         fh.write("\n")
@@ -240,17 +243,23 @@ def describe(summary, kit=None):
     return "\n".join(out)
 
 
-def fetch_kit(source):
+def fetch_kit(source, ref=None):
     """Directory holding the kit at `source` (a local path or a git URL), and a
-    cleanup callable."""
-    if os.path.isdir(source):
+    cleanup callable. `ref` is a tag or branch to fetch instead of the default
+    branch; a local path is then cloned too, so the working copy is left alone."""
+    if os.path.isdir(source) and not ref:
         return os.path.abspath(source), lambda: None
     tmp = tempfile.mkdtemp(prefix="devgent-")
-    proc = subprocess.run(["git", "clone", "--quiet", "--depth", "1", source, tmp],
-                          stderr=subprocess.PIPE, universal_newlines=True)
+    command = ["git", "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1"]
+    if ref:
+        command += ["--branch", ref]
+    if os.path.isdir(source):
+        source = "file://" + os.path.abspath(source)  # a plain path ignores --depth
+    proc = subprocess.run(command + [source, tmp], stderr=subprocess.PIPE, universal_newlines=True)
     if proc.returncode != 0:
         shutil.rmtree(tmp, ignore_errors=True)
-        raise InstallError("cannot fetch the kit from %s: %s" % (source, proc.stderr.strip()))
+        raise InstallError("cannot fetch the kit from %s%s: %s"
+                           % (source, " at %s" % ref if ref else "", proc.stderr.strip()))
     return tmp, lambda: shutil.rmtree(tmp, ignore_errors=True)
 
 

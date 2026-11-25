@@ -12,11 +12,14 @@ class Report:
     def __init__(self):
         self.rows = []
 
-    def add(self, gate, errors, overrides=None, note=""):
+    def add(self, gate, errors, overrides=None, note="", waived=()):
+        """`waived` are errors a human override for one slice (`gate:S-nn`) already covers."""
         if errors and overrides and gate in overrides:
-            self.rows.append((gate, OVERRIDDEN, ["override by " + overrides[gate]] + errors))
+            self.rows.append((gate, OVERRIDDEN, ["override by " + overrides[gate]] + errors + list(waived)))
         elif errors:
-            self.rows.append((gate, FAIL, errors))
+            self.rows.append((gate, FAIL, errors + list(waived)))
+        elif waived:
+            self.rows.append((gate, OVERRIDDEN, list(waived)))
         else:
             self.rows.append((gate, PASS, [note] if note else []))
 
@@ -70,9 +73,40 @@ def _commit_stats(root, sha):
 
 
 def check_slices(root, settings, plan, base, head):
+    """Messages only: (size_errors, path_errors). See `slice_findings`."""
+    size, paths = slice_findings(root, settings, plan, base, head)
+    return [m for _, m in size], [m for _, m in paths]
+
+
+def scoped(gate, findings, overrides):
+    """Split a slice gate's findings into (errors, waived): a finding is waived when a
+    human override names its slice (`slice-size:S-03`)."""
+    errors, waived = [], []
+    for slice_id, message in findings:
+        by = overrides.get("%s:%s" % (gate, slice_id)) if slice_id else None
+        if by:
+            waived.append("%s (override by %s)" % (message, by))
+        else:
+            errors.append(message)
+    return errors, waived
+
+
+def slice_errors(root, settings, plan, log, base, slice_id, head="HEAD"):
+    """What the slice gates would say about `slice_id` right now, overrides applied:
+    its own findings plus commits that carry no trailer at all."""
+    out = []
+    for gate, findings in zip(("slice-size", "slice-paths"), slice_findings(root, settings, plan, base, head)):
+        if gate in log.overrides:
+            continue
+        out += scoped(gate, [f for f in findings if f[0] in (None, slice_id)], log.overrides)[0]
+    return out
+
+
+def slice_findings(root, settings, plan, base, head):
     """Each commit that changes files carries a `Slice:` trailer naming a planned
     slice and stays inside that slice's paths; each slice's production change
-    stays within the cap. Returns (size_errors, path_errors)."""
+    stays within the cap. Returns (size_findings, path_findings), each a list of
+    (slice id or None, message)."""
     size_errors, path_errors = [], []
     commits = []  # (sha, slice or None, production_lines, is_merge)
     for sha in tk.git(root, "rev-list", "--reverse", "%s..%s" % (base, head)).split():
@@ -86,18 +120,18 @@ def check_slices(root, settings, plan, base, head):
             continue
         if not trailer:
             if production:
-                path_errors.append("%s changes production code without a `Slice: S-nn` trailer" % short)
+                path_errors.append((None, "%s changes production code without a `Slice: S-nn` trailer" % short))
                 if production > settings.slice_cap:
-                    size_errors.append("%s changes %d production lines; the cap is %d"
-                                       % (short, production, settings.slice_cap))
+                    size_errors.append((None, "%s changes %d production lines; the cap is %d"
+                                        % (short, production, settings.slice_cap)))
             continue
         allowed = plan.slices.get(trailer)
         if allowed is None:
-            path_errors.append("%s names slice %s, which the plan does not define" % (short, trailer))
+            path_errors.append((None, "%s names slice %s, which the plan does not define" % (short, trailer)))
             continue
         for path, _ in stats:
             if not config.matches(path, allowed):
-                path_errors.append("%s (%s) touches %s, outside the slice's paths" % (short, trailer, path))
+                path_errors.append((trailer, "%s (%s) touches %s, outside the slice's paths" % (short, trailer, path)))
 
     for slice_id in sorted({c[1] for c in commits if c[1]}):
         mine = [i for i, c in enumerate(commits) if c[1] == slice_id and c[2]]
@@ -111,8 +145,8 @@ def check_slices(root, settings, plan, base, head):
         else:
             total = sum(commits[i][2] for i in mine)
         if total > settings.slice_cap:
-            size_errors.append("slice %s changes %d production lines; the cap is %d"
-                               % (slice_id, total, settings.slice_cap))
+            size_errors.append((slice_id, "slice %s changes %d production lines; the cap is %d"
+                                % (slice_id, total, settings.slice_cap)))
     return size_errors, path_errors
 
 
@@ -125,9 +159,11 @@ def _own_changes(root, ticket, base, rev):
     return proc.stdout.split()[:1]
 
 
-def check_diff_review(root, ticket, base, head):
-    """review.md names the commit the reviewer read, and the code has not changed since."""
-    sec = tk.sections(tk.strip_comments(ticket.read("review.md", head) or ""))
+def check_diff_review(root, ticket, base, head, max_fix_rounds=None):
+    """review.md names the commit the reviewer read, the code has not changed since,
+    and the latest round leaves no blocker, major or undecided finding standing."""
+    text = ticket.read("review.md", head)
+    sec = tk.sections(tk.strip_comments(text or ""))
     errors = []
     reviewed = re.findall(r"(?im)^\s*Reviewed head:\s*`?([0-9a-f]{7,40})\b", sec.get("diff findings", ""))
     if not reviewed:
@@ -139,6 +175,12 @@ def check_diff_review(root, ticket, base, head):
             errors.append("reviewed head %s is not a commit on this branch" % reviewed[-1])
         elif _own_changes(root, ticket, base, sha) != _own_changes(root, ticket, base, head):
             errors.append("the code changed after the reviewed commit %s; run the reviewer again" % reviewed[-1])
+    rounds = tk.review_rounds(text)
+    if rounds:
+        errors += tk.open_findings(rounds[-1][2])
+    if max_fix_rounds is not None and len(rounds) - 1 > max_fix_rounds:
+        errors.append("review.md has %d fix rounds; the limit is %d. The open findings go to a human, "
+                      "who decides them or overrides this gate" % (len(rounds) - 1, max_fix_rounds))
     if not sec.get("review brief"):
         errors.append("review.md has no review brief for the human diff review")
     return errors
@@ -187,9 +229,9 @@ def run(root, base, head="HEAD", breaking_api_change=False, ready=False):
         report.skip("slice-size", "T0 has no slices")
         report.skip("slice-paths", "T0 has no slices")
     else:
-        size_errors, path_errors = check_slices(root, settings, plan, base, head)
-        report.add("slice-size", size_errors, overrides)
-        report.add("slice-paths", path_errors, overrides)
+        for gate, findings in zip(("slice-size", "slice-paths"), slice_findings(root, settings, plan, base, head)):
+            errors, waived = scoped(gate, findings, overrides)
+            report.add(gate, errors, overrides, waived=waived)
 
     errors = tk.check_plan_structure(plan)
     if plan.tier != "T0":
@@ -203,7 +245,7 @@ def run(root, base, head="HEAD", breaking_api_change=False, ready=False):
     elif not ready and log.state not in ("IN_REVIEW", "APPROVED", "DONE"):
         report.skip("review", "checked once the state is IN_REVIEW or the pull request is ready for review")
     else:
-        report.add("review", check_diff_review(root, ticket, base, head), overrides)
+        report.add("review", check_diff_review(root, ticket, base, head, settings.max_fix_rounds), overrides)
     return report
 
 
@@ -227,11 +269,10 @@ def new_ticket(root, ticket_id, tier):
     names = {"plan.md": "task-note.md" if tier == "T0" else "plan.md", "log.md": "log.md"}
     if tier != "T0":
         names["review.md"] = "review.md"
-    base_commit = tk.git(root, "rev-parse", "HEAD", check=False) or "none"
     for name, template in names.items():
         with open(os.path.join(templates, template), encoding="utf-8") as fh:
             text = fh.read()
-        for key, value in (("TICKET", ticket_id), ("TIER", tier), ("BASE_COMMIT", base_commit)):
+        for key, value in (("TICKET", ticket_id), ("TIER", tier)):
             text = text.replace("{{%s}}" % key, value)
         with open(os.path.join(target, name), "w", encoding="utf-8") as fh:
             fh.write(text)

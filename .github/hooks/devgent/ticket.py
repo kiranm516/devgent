@@ -195,16 +195,22 @@ class Plan:
         self.decisions = decisions(self.sections.get("decision list", ""))
 
     def _slices(self):
-        out = {}
+        """Allowed paths per slice. Also fills `slice_info`: each slice's goal and its
+        top-level `- Key: value` bullets (covers, exit check, ...) by lower-cased key."""
+        out, self.slice_info = {}, {}
         for title, body in sections(self.sections.get("slices", ""), level=3).items():
-            m = re.match(r"(s-\d+)\b", title)
+            m = re.match(r"(s-\d+)\b[\s:.-]*(.*)", title)
             if not m:
                 continue
             paths, indent = [], None
+            info = self.slice_info[m.group(1).upper()] = {"goal": m.group(2).strip()}
             for line in body.splitlines():
                 bullet = re.match(r"(\s*)[-*]\s+(.*)", line)
                 if bullet:
                     lead = len(bullet.group(1))
+                    field = re.match(r"\**([A-Za-z][A-Za-z ]{0,20}?)\**\s*:\**\s*(.*)", bullet.group(2))
+                    if field and not lead:
+                        info[field.group(1).strip().lower()] = field.group(2).strip()
                     if re.match(r"\**paths\**\s*:", bullet.group(2), flags=re.I):
                         indent = lead
                     elif indent is not None and lead <= indent:
@@ -223,7 +229,8 @@ class Log:
         m = re.match(r"state:\s*(\w+)\s*$", lines[0]) if lines else None
         self.state = m.group(1) if m else None
         self.slice_status = {}
-        self.overrides = {}
+        self.overrides = {}  # gate, or gate:S-nn for one slice -> "who: reason"
+        self.reports = {}  # slice -> its latest one-line report
         for line in lines[1:]:
             m = self.ENTRY.match(line)
             if not m:
@@ -234,17 +241,19 @@ class Log:
                 if sm:
                     self.slice_status[sm.group(1)] = sm.group(2)
             elif kind == "override":
-                om = re.match(r"([a-z-]+) by ([^:]+): (\S.*)$", rest)
+                om = re.match(r"([a-z-]+(?::S-\d+)?) by ([^:]+): (\S.*)$", rest)
                 if om:
                     self.overrides[om.group(1)] = "%s: %s" % (om.group(2).strip(), om.group(3))
+            elif kind == "report":
+                rm = re.match(r"(S-\d+): (\S.*)$", rest)
+                if rm:
+                    self.reports[rm.group(1)] = rm.group(2)
 
     def active_slices(self):
         return [s for s, st in self.slice_status.items() if st == "started"]
 
     def awaiting_review(self):
         return [s for s, st in self.slice_status.items() if st == "awaiting-review"]
-
-
 
 
 class Ticket:
@@ -446,7 +455,7 @@ DISPOSITIONS = ("accepted", "rejected", "deferred")
 
 def check_front_matter(plan, ticket_id):
     errors = []
-    for key in ("ticket", "tier", "plan_version", "base_commit"):
+    for key in ("ticket", "tier", "plan_version"):
         if not plan.meta.get(key):
             errors.append("plan.md front matter is missing `%s`" % key)
     if plan.meta.get("ticket") and plan.meta["ticket"] != ticket_id:
@@ -502,6 +511,16 @@ def check_plan_structure(plan):
     for slice_id, paths in sorted(plan.slices.items()):
         if not paths:
             errors.append("Slice %s lists no allowed paths (`- Paths: `...``)" % slice_id)
+    # a slice covers a requirement by naming it, or by naming a scenario that covers it
+    sliced = set()
+    for info in plan.slice_info.values():
+        ids = set(re.findall(r"(?:R|SC)-\d+", info.get("covers", "")))
+        sliced |= {i for i in ids if i.startswith("R-")}
+        for sc in ids & set(scenarios):
+            sliced |= scenarios[sc]
+    for req in reqs if plan.slices else []:
+        if req not in sliced:
+            errors.append("Requirement %s is covered by no slice (`- Covers: ...`)" % req)
 
     if not plan.decisions and re.search(r"^\s*\|.*\bD-\d+", sec["decision list"], flags=re.M):
         errors.append("Decision list: write each decision as a block (`### D-01: question`), not a table row")
@@ -522,6 +541,38 @@ def check_plan_structure(plan):
     if plan.tier == "T2" and not sec.get("alternatives"):
         errors.append("T2 plan needs a non-empty `## Alternatives` section")
     return errors
+
+
+def review_rounds(text):
+    """[(title, reviewed head or None, finding rows)] for each `### Round n` of review.md, oldest first."""
+    sec = sections(strip_comments(text or ""))
+    out = []
+    for title, body in sections(sec.get("diff findings", ""), level=3).items():
+        head = re.search(r"(?im)^\s*Reviewed head:\s*`?([0-9a-f]{7,40})\b", body)
+        out.append((title, head.group(1) if head else None, table_rows(body)))
+    return out
+
+
+def open_findings(rows):
+    """What still stands in the way in one round's finding rows, as messages.
+    A finding is settled once its Status says `fixed` or `won't fix`. Until then a
+    blocker or major finding blocks, and so does any finding a human has to decide."""
+    out = []
+    for row in rows:
+        ident = re.search(r"[A-Za-z]+-\d+", row.get("id", ""))
+        if not ident:
+            continue
+        clean = lambda key: row.get(key, "").strip().strip("*_`").strip().lower()
+        status, severity = clean("status"), clean("severity")
+        if status.startswith("fixed") or re.match(r"won'?t fix", status):
+            continue
+        if clean("action") == "decide" and status in ("", "open"):
+            out.append("finding %s waits for a human decision (`fix` or `won't fix: reason` in its Status cell)"
+                       % ident.group(0))
+        elif clean("action") == "decide" or severity in ("blocker", "major"):
+            out.append("finding %s (%s) is not fixed yet; the reviewer marks it `fixed` in a new round"
+                       % (ident.group(0), severity or "decide"))
+    return out
 
 
 def check_review_structure(text, settings):

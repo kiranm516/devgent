@@ -2,7 +2,6 @@
 ticket: {{TICKET}}
 tier: T0
 plan_version: 1
-base_commit: {{BASE_COMMIT}}
 ---
 
 # Task note: {{TICKET}}

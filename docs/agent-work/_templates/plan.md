@@ -2,7 +2,6 @@
 ticket: {{TICKET}}
 tier: {{TIER}}
 plan_version: 1
-base_commit: {{BASE_COMMIT}}
 ---
 
 # Plan: {{TICKET}}
@@ -18,6 +17,11 @@ Record an unknown as an open question. Never invent a contract or behaviour.
 
 <!-- What is needed and why. What is explicitly out of scope. -->
 
+## Triage
+
+<!-- The scout's report, pasted as given: proposed tier and path floor, what was observed
+(with evidence), what is assumed, what is unknown. It is the evidence the plan rests on. -->
+
 ## Requirements
 
 <!-- Numbered acceptance criteria and constraints, one per bullet:
@@ -26,8 +30,9 @@ Record an unknown as an open question. Never invent a contract or behaviour.
 
 ## Scenarios and API contract
 
-<!-- Happy path, validation failures, authorization failures, unknown resources,
-downstream errors and timeouts, duplicate requests. Every R-nn must appear in a Covers cell.
+<!-- The happy path, and each of these that can happen here: validation failures,
+authorization failures, unknown resources, downstream errors and timeouts, duplicate requests.
+A class that cannot occur needs no row. Every R-nn must appear in a Covers cell.
 For endpoints add method, path, auth, and request/response examples in the service's real error format. -->
 
 | ID | Scenario | Covers | Expected result |
@@ -63,21 +68,23 @@ Every SC-nn needs a level and a named test. -->
 ## Slices
 
 <!-- Ordered. Each delivers one coherent behaviour with its tests, within the
-production-line cap in .github/devgent.yml. Copy this block per slice:
+production-line cap (`slice.max_production_lines` in .github/devgent.yml). Every R-nn
+belongs to a slice: name it, or a scenario that covers it, on a Covers line. The slice's
+tests are the test matrix rows of the scenarios it covers. Copy this block per slice:
 
 ### S-01: <goal>
 - Covers: R-01, SC-01
 - Paths: `src/main/java/com/example/orders/OrderService.java`, `src/test/java/com/example/orders/**`
-- Tests: OrderServiceTest.rejectsMissingCustomerId
 - Exit check: `./gradlew test --tests '*OrderServiceTest'` passes
 -->
 
 ## Decision list
 
-<!-- The three to five decisions only a human can make: business interpretation,
-risk acceptance, commitments to other teams. One block per decision; CI needs at
-least two options, a recommendation and the approver's answer. The approver writes
-the answer line, or runs `./devgent answer D-01 A`. Copy this block per decision:
+<!-- The decisions only a human can make: business interpretation, risk acceptance,
+commitments to other teams. Usually none to five; if there is none, write "None." here
+and do not invent one. One block per decision; CI needs at least two options, a
+recommendation and the approver's answer. The approver writes the answer line, or runs
+`./devgent answer D-01 A`. Copy this block per decision:
 
 ### D-01: <the question, answerable with one of the options>
 - Why a human: <what makes this not the agent's call>

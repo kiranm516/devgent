@@ -20,8 +20,9 @@ and carry on with the task the driver gave you.
    expected-versus-actual behaviour. For a technical task, state the engineering outcome and its
    measurable constraints. If either is missing, say so; do not fill the gap.
 2. List the files likely to change, each with the evidence (`path:line`) that led you there.
-3. Apply the path rules in `.github/devgent.yml` to that list. The highest `min_tier` that
-   matches is the floor.
+3. The path floor comes from `./devgent tier --paths <those files>`. You cannot run it: ask the
+   driver for its output. If you do not have it, apply the `tier_rules` in `.github/devgent.yml`
+   to the list yourself (the highest `min_tier` that matches) and say the floor is your own reading.
 4. Propose a tier, never below the floor:
    - T0: narrow bug fix, isolated validation change, mechanical refactor.
    - T1: new endpoint, business rule, service-layer change, compatible schema change.
@@ -46,4 +47,5 @@ Unknown (questions, with a suggested owner)
 ```
 
 Every finding links to evidence. An unknown is a question, never an invented contract or behaviour.
-The driver confirms the tier; you do not.
+The driver confirms the tier; you do not. You write no file: the architect pastes this report
+under `## Triage` in `plan.md`, so make it complete enough to stand alone.

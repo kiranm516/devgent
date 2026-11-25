@@ -43,7 +43,9 @@ DANGEROUS = [
     ("secret access", r"\bgh\s+(auth\s+token|secret)\b"),
     ("overriding a gate, accepting a slice, answering a decision or changing the kit",
      r"\bdevgent(\.cmd)?[\"']?\s+(override|update|install|answer|slice\s+accept)\b"),
-    ("writing a human-only log entry", r"\boverride\s+[a-z-]+\s+by\b|\bslice\s+S-\d+\s+accepted\b"),
+    ("reopening an accepted slice", r"\bdevgent(\.cmd)?[\"']?\s+slice\b%s--reopen\b" % _SEG),
+    ("writing a human-only log entry",
+     r"\boverride\s+[a-z-]+(:S-\d+)?\s+by\b|\bslice\s+S-\d+\s+accepted\b"),
 ]
 _SEP = r"[\\/]"
 SECRET_PATH = re.compile(
