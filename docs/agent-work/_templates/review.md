@@ -1,6 +1,7 @@
 # Review: {{TICKET}}
 
-<!-- Written only by the reviewer agent; dispositions are decided by humans. -->
+<!-- Written only by the reviewer agent; dispositions are decided by humans.
+Delete each comment, this one included, once the section under it has content. -->
 
 ## Plan objections
 

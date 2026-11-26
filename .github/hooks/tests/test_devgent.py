@@ -525,6 +525,9 @@ class RepoTest(unittest.TestCase):
         self.assertIsNone(self.pre("edit", {"path": "docs/agent-work/ABC-1/review.md"}, agentName="reviewer"))
         self.assertIn("role", self.pre("edit", {"path": "docs/agent-work/ABC-1/plan.md"}, agentName="implementer"))
         self.assertIsNone(self.pre("edit", {"path": self.SRC}, approved=[c], agentName="implementer"))
+        # the name must stand alone: a decorated name still matches, another agent's does not
+        self.assertIn("role", self.pre("edit", {"path": "docs/agent-work/ABC-1/plan.md"}, agentName="acme:Reviewer"))
+        self.assertIsNone(self.pre("edit", {"path": "docs/agent-work/ABC-1/plan.md"}, agentName="security-reviewer"))
 
     def test_audit_log_has_no_content(self):
         self.ticket()

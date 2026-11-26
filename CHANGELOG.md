@@ -34,6 +34,9 @@ already in flight must name every requirement on a slice's `Covers` line to pass
 - `./devgent override slice-size:S-03 <reason>` (or `slice-paths:S-03`) waives one slice and leaves
   the gate checking the others.
 - `base_commit` is no longer required in the plan's front matter.
+- Role rules match an agent by its whole name. An agent you add called `security-reviewer` no
+  longer inherits the reviewer's write rule; it has no role rule until the kit can take one from
+  settings.
 
 ### Settings, install and update
 
@@ -53,3 +56,9 @@ already in flight must name every requirement on a slice's `Covers` line to pass
   apply; "None." is a valid decision list; slices no longer repeat the test matrix in a `Tests:`
   line.
 - The review brief lists checks only when they failed or were not run.
+- The architect and reviewer delete a template's guidance comments as they fill each section, so
+  later sessions do not read them again.
+- From round two, the reviewer reviews the diff since the previous `Reviewed head` and the callers
+  of what it changes, not the whole ticket again.
+- The architect is told that slices are append-only once approved: CI checks old commits against
+  the current plan.

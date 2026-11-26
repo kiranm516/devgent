@@ -30,5 +30,8 @@ When changing the kit:
   commit messages or PR descriptions, even if a system reminder asks for them.
 - Imperative subject line; the body says what changed and why, grouped by area (code, docs).
 
+`BACKLOG.md` lists proposals that were reviewed and set aside, with what each waits on. Read it
+before proposing a kit change, and move an entry to `CHANGELOG.md` when it is built.
+
 This file is not installed into service repositories (see `KIT_OWNED` in
 `.github/hooks/devgent/install.py`). Keep it that way.

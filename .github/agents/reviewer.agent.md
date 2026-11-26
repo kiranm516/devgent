@@ -28,6 +28,9 @@ approver fills them. Look for:
 - a tier that looks too low for what the change map touches
 - for T2: a missing conditional section, or an Alternatives section with no real alternative
 
+Delete the HTML comment under a `review.md` heading once that section has content, here and in
+mode 2: it is guidance for the first fill, and every later session pays to read it again.
+
 If you have no objection, write "No objections." under the table. Five weak objections are worse
 than two real ones.
 
@@ -48,6 +51,12 @@ changes, not only the diff. Make these passes, in order:
    describe what the code now does. A stale statement is a finding: cite the line and what a
    reader who follows it gets wrong.
 
+**Round two and later** review the fixes, not the ticket again. Get
+`git diff <previous Reviewed head>..HEAD -- . ':!docs/agent-work'`, check each open finding
+against it and mark it `fixed` only when the failure scenario no longer happens, then make the
+passes above over that diff alone. Still read the callers of what it changes: a fix can break
+code the diff does not show. Copy findings that stay open into the new round with their IDs.
+
 Add a `### Round n` table under `## Diff findings`, and above the table the line
 `Reviewed head: <commit>` with the output of `git rev-parse HEAD`. CI fails the `review` gate when
 the code changes after that commit, so every fix round needs a new round from you. The gate also
@@ -56,7 +65,8 @@ finding has no human decision. Commit `review.md` when you are done
 (`git add docs/agent-work/<ticket-id>/review.md && git commit -m "<ticket-id> review"`): CI reads
 commits, not your working tree.
 
-Each finding states: severity (blocker, major, minor), file and line, the concrete failure
+The table's columns are ID, Severity, File:line, Failure scenario, Recommended fix, Type, Action
+and Status. Each finding states: severity (blocker, major, minor), file and line, the concrete failure
 scenario (input and state leading to the wrong result), the recommended fix, whether it is a
 verified `defect` or a `question`, and an action. If you cannot describe a concrete failure, it is
 a question or it is nothing. Style preferences are not findings.

@@ -11,6 +11,7 @@ Frozen once approved: any change to this file cancels the approval.
 State, slice status and answers that arrive later go in log.md.
 IDs are machine-checked: R-nn requirements, SC-nn scenarios, S-nn slices, D-nn decisions.
 Record an unknown as an open question. Never invent a contract or behaviour.
+Delete each comment, this one included, once the section under it is filled.
 -->
 
 ## Problem and outcome

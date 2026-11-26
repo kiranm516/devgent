@@ -59,13 +59,19 @@ _MESSAGE = re.compile(r"(\s-[a-zA-Z]*m|\s--message)(\s+|=)('[^']*'|\"[^\"$`]*\")
 # words an agent may not put into log.md: those entries belong to a human
 HUMAN_ONLY_LOG = re.compile(r"override|accepted", flags=re.I)
 ROLE_RULES = (
-    # (role substring, predicate(path, ticket_file) -> allowed, description)
+    # (role name, predicate(path, ticket_file) -> allowed, description). A role matches when the
+    # name stands alone in the agent's name: `reviewer` and `acme:reviewer` are the reviewer,
+    # `security-reviewer` is a different agent and gets no rule from here.
     ("scout", lambda p, f: False, "the scout writes nothing"),
     ("explore", lambda p, f: False, "the scout writes nothing"),
     ("architect", lambda p, f: f is not None, "the architect writes only the ticket's artifact folder"),
     ("reviewer", lambda p, f: f == "review.md", "the reviewer writes only review.md"),
     ("implementer", lambda p, f: f not in ("plan.md", "review.md"), "the implementer may not change plan.md or review.md"),
 )
+
+
+def _is_role(agent, name):
+    return re.search(r"(?<![a-z0-9_-])%s(?![a-z0-9_-])" % re.escape(name), agent.lower()) is not None
 
 
 class Deny(Exception):
@@ -168,7 +174,7 @@ def check_write(root, settings, rel, raw, role, approval=tk.plan_approval, waive
     ticket_file = rel.rsplit("/", 1)[-1] if owner else None
 
     for name, allowed, text in ROLE_RULES:
-        if role and name in role.lower() and not allowed(rel, ticket_file):
+        if role and _is_role(role, name) and not allowed(rel, ticket_file):
             deny("role", "%s (tried to write %s)" % (text, rel))
 
     if owner:

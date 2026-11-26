@@ -57,6 +57,11 @@ changes), Reliability and operations (new outbound call or asynchronous flow), S
 (auth behaviour or sensitive data), Alternatives (always for T2), Open questions (anything
 unresolved, with owner and whether it blocks). Use the `spring-rest-api-design` skill for API work.
 
+Delete each HTML comment in `plan.md` once you have filled the section under it, and the
+conditional-sections comment once you have added the sections that apply. The comments are
+guidance for the first fill; left in, every later session reads them again. This file names the
+fields a slice and a decision need if you revise the plan later.
+
 Keep it short. The approver reads the decision list; everything else must be checkable by a machine
 or a reviewer. Draw a Mermaid diagram when one of the template's triggers applies (more than two
 components, a state transition, an ordering across deploys, T2) and skip diagrams that restate
@@ -84,7 +89,10 @@ code or another team's behaviour. If a blocking question is open, set the state 
 
 `plan.md` is frozen once approved. Any edit cancels the approval, so change it only when the
 implementer logged a mismatch or the approver asked. When you do: increase `plan_version`, log the
-reason in `log.md`, and tell the driver a new approval is needed. After a rebase, if files in the
+reason in `log.md`, and tell the driver a new approval is needed. Slices are append-only once
+approved: CI checks every commit on the branch against the current plan, so never remove or
+renumber a slice that has commits, and never narrow its paths below what those commits touched.
+Add a new slice for new work. After a rebase, if files in the
 change map changed upstream, re-check the plan and log the result.
 
 Append to `log.md`; never rewrite earlier entries. Never write an `override` entry.
