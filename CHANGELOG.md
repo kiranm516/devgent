@@ -62,3 +62,9 @@ already in flight must name every requirement on a slice's `Covers` line to pass
   of what it changes, not the whole ticket again.
 - The architect is told that slices are append-only once approved: CI checks old commits against
   the current plan.
+
+### Docs
+
+- `docs/how-it-works.md`: three diagrams (the path, who does what, what enforces it) and the
+  ideas the kit is built on. The README shows the first diagram. Not installed into service
+  repositories.

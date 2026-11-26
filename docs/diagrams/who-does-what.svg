@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" width="1200" height="640" role="img" aria-labelledby="t d">
+<title id="t">Who does what on a ticket</title>
+<desc id="d">Swimlanes for the driver, the approver, the four agents and the ticket folder, across the five steps of a T1 ticket, numbered in order.</desc>
+<style>
+  text { font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; }
+  .mono { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
+  .h1 { font-size: 24px; font-weight: 700; }
+  .sub { font-size: 14px; }
+  .b { font-weight: 700; }
+</style>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0.8 L9.5,5 L0,9.2 z" fill="#8b96a3"/></marker></defs>
+<rect x="0.5" y="0.5" width="1199" height="639" rx="14" fill="#fbfaf7" stroke="#e3ded4"/>
+<text x="36" y="50" font-size="12" class="h1" fill="#1c2530">Who does what, in order</text>
+<text x="36" y="74" font-size="12" class="sub" fill="#5f6b7a">A T1 ticket, step by step. Follow the numbers; each lane is one kind of participant.</text>
+<rect x="1107.36" y="34" width="56.6" height="22" rx="11.0" fill="#e9f4ea" stroke="#5a9a6a" stroke-width="1"/>
+<text x="1135.7" y="49.14" font-size="11.5" fill="#2c6339" text-anchor="middle" font-weight="600">record</text>
+<rect x="1049.1599999999999" y="34" width="50.2" height="22" rx="11.0" fill="#e6f0fb" stroke="#3b82c4" stroke-width="1"/>
+<text x="1074.3" y="49.14" font-size="11.5" fill="#1d4f80" text-anchor="middle" font-weight="600">agent</text>
+<rect x="990.9599999999998" y="34" width="50.2" height="22" rx="11.0" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<text x="1016.1" y="49.14" font-size="11.5" fill="#8a4b00" text-anchor="middle" font-weight="600">human</text>
+<rect x="166" y="100" width="190" height="30" rx="15" fill="#eef0f3" stroke="none" stroke-width="1"/>
+<text x="261.0" y="119.5" font-size="12.5" class="b" fill="#1c2530" text-anchor="middle">1  Triage</text>
+<rect x="368" y="100" width="190" height="30" rx="15" fill="#eef0f3" stroke="none" stroke-width="1"/>
+<text x="463.0" y="119.5" font-size="12.5" class="b" fill="#1c2530" text-anchor="middle">2  Plan</text>
+<rect x="570" y="100" width="190" height="30" rx="15" fill="#eef0f3" stroke="none" stroke-width="1"/>
+<text x="665.0" y="119.5" font-size="12.5" class="b" fill="#1c2530" text-anchor="middle">3  Approve the plan</text>
+<rect x="772" y="100" width="190" height="30" rx="15" fill="#eef0f3" stroke="none" stroke-width="1"/>
+<text x="867.0" y="119.5" font-size="12.5" class="b" fill="#1c2530" text-anchor="middle">4  Implement</text>
+<rect x="974" y="100" width="190" height="30" rx="15" fill="#eef0f3" stroke="none" stroke-width="1"/>
+<text x="1069.0" y="119.5" font-size="12.5" class="b" fill="#1c2530" text-anchor="middle">5  Review and approve</text>
+<rect x="30" y="142" width="1140" height="118" rx="10" fill="#ffffff" stroke="#e3ded4" stroke-width="1"/>
+<rect x="30" y="142" width="5" height="118" rx="2.5" fill="#d98a1f" stroke="none" stroke-width="1"/>
+<text x="48" y="199.0" font-size="14" class="b" fill="#1c2530">Driver</text>
+<text x="48" y="216.0" font-size="11" fill="#5f6b7a">runs the CLI</text>
+<rect x="30" y="266" width="1140" height="82" rx="10" fill="#ffffff" stroke="#e3ded4" stroke-width="1"/>
+<rect x="30" y="266" width="5" height="82" rx="2.5" fill="#d98a1f" stroke="none" stroke-width="1"/>
+<text x="48" y="305.0" font-size="14" class="b" fill="#1c2530">Approver</text>
+<text x="48" y="322.0" font-size="11" fill="#5f6b7a">a second person</text>
+<rect x="30" y="354" width="1140" height="118" rx="10" fill="#ffffff" stroke="#e3ded4" stroke-width="1"/>
+<rect x="30" y="354" width="5" height="118" rx="2.5" fill="#3b82c4" stroke="none" stroke-width="1"/>
+<text x="48" y="411.0" font-size="14" class="b" fill="#1c2530">Agents</text>
+<text x="48" y="428.0" font-size="11" fill="#5f6b7a">one role each</text>
+<rect x="30" y="478" width="1140" height="82" rx="10" fill="#ffffff" stroke="#e3ded4" stroke-width="1"/>
+<rect x="30" y="478" width="5" height="82" rx="2.5" fill="#5a9a6a" stroke="none" stroke-width="1"/>
+<text x="48" y="517.0" font-size="14" class="b" fill="#1c2530">The record</text>
+<text x="48" y="534.0" font-size="11" fill="#5f6b7a">ticket folder</text>
+<path d="M362,144 V558" fill="none" stroke="#e3ded4" stroke-width="1" stroke-linejoin="round" stroke-dasharray="3 4"/>
+<path d="M564,144 V558" fill="none" stroke="#e3ded4" stroke-width="1" stroke-linejoin="round" stroke-dasharray="3 4"/>
+<path d="M766,144 V558" fill="none" stroke="#e3ded4" stroke-width="1" stroke-linejoin="round" stroke-dasharray="3 4"/>
+<path d="M968,144 V558" fill="none" stroke="#e3ded4" stroke-width="1" stroke-linejoin="round" stroke-dasharray="3 4"/>
+<rect x="169" y="382.0" width="184" height="62" rx="7" fill="#e6f0fb" stroke="#3b82c4" stroke-width="1"/>
+<circle cx="185" cy="397.0" r="9" fill="#3b82c4"/>
+<text x="185" y="401.0" font-size="10.5" fill="#ffffff" text-anchor="middle" font-weight="700">1</text>
+<text x="201" y="401.0" font-size="12" class="b" fill="#1d4f80">scout</text>
+<text x="181" y="417.0" font-size="11.5" fill="#1c2530">Reads only. Proposes a tier</text>
+<text x="181" y="433.0" font-size="11.5" fill="#1c2530">and cites its evidence</text>
+<rect x="169" y="170.0" width="184" height="62" rx="7" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<circle cx="185" cy="185.0" r="9" fill="#d98a1f"/>
+<text x="185" y="189.0" font-size="10.5" fill="#ffffff" text-anchor="middle" font-weight="700">2</text>
+<text x="201" y="189.0" font-size="12" class="b" fill="#8a4b00">Starts the ticket</text>
+<text x="181" y="205.0" font-size="11.5" fill="#1c2530">Own worktree and branch</text>
+<text x="181" y="221.0" font-size="10.5" class="mono" fill="#5f6b7a">devgent start … --tier T1</text>
+<rect x="371" y="363.0" width="184" height="46" rx="7" fill="#e6f0fb" stroke="#3b82c4" stroke-width="1"/>
+<circle cx="387" cy="378.0" r="9" fill="#3b82c4"/>
+<text x="387" y="382.0" font-size="10.5" fill="#ffffff" text-anchor="middle" font-weight="700">3</text>
+<text x="403" y="382.0" font-size="12" class="b" fill="#1d4f80">architect</text>
+<text x="383" y="398.0" font-size="11.5" fill="#1c2530">Writes the plan in plan.md</text>
+<rect x="371" y="417.0" width="184" height="46" rx="7" fill="#e6f0fb" stroke="#3b82c4" stroke-width="1"/>
+<circle cx="387" cy="432.0" r="9" fill="#3b82c4"/>
+<text x="387" y="436.0" font-size="10.5" fill="#ffffff" text-anchor="middle" font-weight="700">4</text>
+<text x="403" y="436.0" font-size="12" class="b" fill="#1d4f80">reviewer</text>
+<text x="383" y="452.0" font-size="11.5" fill="#1c2530">Up to five objections</text>
+<rect x="371" y="170.0" width="184" height="62" rx="7" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<circle cx="387" cy="185.0" r="9" fill="#d98a1f"/>
+<text x="387" y="189.0" font-size="10.5" fill="#ffffff" text-anchor="middle" font-weight="700">5</text>
+<text x="403" y="189.0" font-size="12" class="b" fill="#8a4b00">Commits the plan</text>
+<text x="383" y="205.0" font-size="11.5" fill="#1c2530">Runs the gates locally</text>
+<text x="383" y="221.0" font-size="10.5" class="mono" fill="#5f6b7a">devgent check</text>
+<rect x="573" y="170.0" width="184" height="62" rx="7" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<circle cx="589" cy="185.0" r="9" fill="#d98a1f"/>
+<text x="589" y="189.0" font-size="10.5" fill="#ffffff" text-anchor="middle" font-weight="700">6</text>
+<text x="605" y="189.0" font-size="12" class="b" fill="#8a4b00">Opens a draft PR</text>
+<text x="585" y="205.0" font-size="11.5" fill="#1c2530">Decisions in its description</text>
+<text x="585" y="221.0" font-size="10.5" class="mono" fill="#5f6b7a">devgent view --md</text>
+<rect x="573" y="276.0" width="184" height="62" rx="7" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<circle cx="589" cy="291.0" r="9" fill="#d98a1f"/>
+<text x="589" y="295.0" font-size="10.5" fill="#ffffff" text-anchor="middle" font-weight="700">7</text>
+<text x="605" y="295.0" font-size="12" class="b" fill="#8a4b00">Answers every decision</text>
+<text x="585" y="311.0" font-size="11.5" fill="#1c2530">Then approves on GitHub</text>
+<text x="585" y="327.0" font-size="10.5" class="mono" fill="#5f6b7a">devgent answer D-01 A</text>
+<rect x="775" y="151.0" width="184" height="46" rx="7" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<circle cx="791" cy="166.0" r="9" fill="#d98a1f"/>
+<text x="791" y="170.0" font-size="10.5" fill="#ffffff" text-anchor="middle" font-weight="700">8</text>
+<text x="807" y="170.0" font-size="12" class="b" fill="#8a4b00">Starts one slice</text>
+<text x="787" y="186.0" font-size="10.5" class="mono" fill="#5f6b7a">devgent slice start S-01</text>
+<rect x="775" y="382.0" width="184" height="62" rx="7" fill="#e6f0fb" stroke="#3b82c4" stroke-width="1"/>
+<circle cx="791" cy="397.0" r="9" fill="#3b82c4"/>
+<text x="791" y="401.0" font-size="10.5" fill="#ffffff" text-anchor="middle" font-weight="700">9</text>
+<text x="807" y="401.0" font-size="12" class="b" fill="#1d4f80">implementer</text>
+<text x="787" y="417.0" font-size="11.5" fill="#1c2530">Builds the slice and its tests</text>
+<text x="787" y="433.0" font-size="10.5" class="mono" fill="#5f6b7a">devgent slice review S-01</text>
+<rect x="775" y="205.0" width="184" height="46" rx="7" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<circle cx="791" cy="220.0" r="9" fill="#d98a1f"/>
+<text x="791" y="224.0" font-size="10.5" fill="#ffffff" text-anchor="middle" font-weight="700">10</text>
+<text x="807" y="224.0" font-size="12" class="b" fill="#8a4b00">Reads it, accepts it</text>
+<text x="787" y="240.0" font-size="10.5" class="mono" fill="#5f6b7a">devgent slice accept S-01</text>
+<rect x="977" y="170.0" width="184" height="62" rx="7" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<circle cx="993" cy="185.0" r="9" fill="#d98a1f"/>
+<text x="993" y="189.0" font-size="10.5" fill="#ffffff" text-anchor="middle" font-weight="700">11</text>
+<text x="1009" y="189.0" font-size="12" class="b" fill="#8a4b00">Sends the diff to review</text>
+<text x="989" y="205.0" font-size="11.5" fill="#1c2530">Then marks the PR ready</text>
+<text x="989" y="221.0" font-size="10.5" class="mono" fill="#5f6b7a">devgent state IN_REVIEW</text>
+<rect x="977" y="382.0" width="184" height="62" rx="7" fill="#e6f0fb" stroke="#3b82c4" stroke-width="1"/>
+<circle cx="993" cy="397.0" r="9" fill="#3b82c4"/>
+<text x="993" y="401.0" font-size="10.5" fill="#ffffff" text-anchor="middle" font-weight="700">12</text>
+<text x="1009" y="401.0" font-size="12" class="b" fill="#1d4f80">reviewer</text>
+<text x="989" y="417.0" font-size="11.5" fill="#1c2530">Fresh session. Writes</text>
+<text x="989" y="433.0" font-size="11.5" fill="#1c2530">findings, never fixes them</text>
+<rect x="977" y="276.0" width="184" height="62" rx="7" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<circle cx="993" cy="291.0" r="9" fill="#d98a1f"/>
+<text x="993" y="295.0" font-size="10.5" fill="#ffffff" text-anchor="middle" font-weight="700">13</text>
+<text x="1009" y="295.0" font-size="12" class="b" fill="#8a4b00">Approves the diff</text>
+<text x="989" y="311.0" font-size="11.5" fill="#1c2530">Settles what only a human</text>
+<text x="989" y="327.0" font-size="11.5" fill="#1c2530">can decide, then it merges</text>
+<rect x="169" y="488.0" width="184" height="62" rx="7" fill="#e9f4ea" stroke="#5a9a6a" stroke-width="1"/>
+<text x="181" y="507.0" font-size="12" class="b mono" fill="#2c6339">log.md</text>
+<text x="181" y="523.0" font-size="11.5" fill="#1c2530">State on line 1, every</text>
+<text x="181" y="539.0" font-size="11.5" fill="#1c2530">change appended</text>
+<rect x="371" y="488.0" width="184" height="62" rx="7" fill="#e9f4ea" stroke="#5a9a6a" stroke-width="1"/>
+<text x="383" y="507.0" font-size="12" class="b mono" fill="#2c6339">plan.md</text>
+<text x="383" y="523.0" font-size="11.5" fill="#1c2530">Requirements, scenarios,</text>
+<text x="383" y="539.0" font-size="11.5" fill="#1c2530">slices and decisions</text>
+<rect x="573" y="488.0" width="184" height="62" rx="7" fill="#e9f4ea" stroke="#5a9a6a" stroke-width="1"/>
+<text x="585" y="507.0" font-size="12" class="b mono" fill="#2c6339">plan.md, frozen</text>
+<text x="585" y="523.0" font-size="11.5" fill="#1c2530">Any later edit cancels</text>
+<text x="585" y="539.0" font-size="11.5" fill="#1c2530">the approval</text>
+<rect x="775" y="488.0" width="184" height="62" rx="7" fill="#e9f4ea" stroke="#5a9a6a" stroke-width="1"/>
+<text x="787" y="507.0" font-size="12" class="b mono" fill="#2c6339">commits + log.md</text>
+<text x="787" y="523.0" font-size="11.5" fill="#1c2530">Slice: S-01 trailer on each</text>
+<text x="787" y="539.0" font-size="11.5" fill="#1c2530">commit, slice status logged</text>
+<rect x="977" y="488.0" width="184" height="62" rx="7" fill="#e9f4ea" stroke="#5a9a6a" stroke-width="1"/>
+<text x="989" y="507.0" font-size="12" class="b mono" fill="#2c6339">review.md</text>
+<text x="989" y="523.0" font-size="11.5" fill="#1c2530">Findings, and the commit</text>
+<text x="989" y="539.0" font-size="11.5" fill="#1c2530">that was reviewed</text>
+<text x="36" y="590" font-size="12.5" fill="#5f6b7a">Steps 8 to 10 repeat for every slice; only one slice is open at a time.</text>
+<text x="36" y="610" font-size="12.5" fill="#5f6b7a">A finding marked fix reopens its slice (back to 8). A plan that turns out wrong goes back to the architect, and is approved again (back to 3).</text>
+<text x="36" y="630" font-size="12.5" fill="#5f6b7a">Agents never approve, merge or override: those belong to the two human lanes.</text>
+</svg>

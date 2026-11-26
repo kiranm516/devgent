@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 556" width="1200" height="556" role="img" aria-labelledby="t d">
+<title id="t">How devgent enforces the workflow</title>
+<desc id="d">Four layers a change passes before it reaches the default branch: prompts that guide, then the local hook, the CI gates and branch protection that enforce.</desc>
+<style>
+  text { font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; }
+  .mono { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
+  .h1 { font-size: 24px; font-weight: 700; }
+  .sub { font-size: 14px; }
+  .b { font-weight: 700; }
+</style>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0.8 L9.5,5 L0,9.2 z" fill="#8b96a3"/></marker></defs>
+<rect x="0.5" y="0.5" width="1199" height="555" rx="14" fill="#fbfaf7" stroke="#e3ded4"/>
+<text x="36" y="50" font-size="12" class="h1" fill="#1c2530">Prompts guide. Gates enforce.</text>
+<text x="36" y="74" font-size="12" class="sub" fill="#5f6b7a">A change passes four layers before it reaches the default branch. Only the first one can be talked out of it.</text>
+<rect x="36" y="128" width="228" height="292" rx="12" fill="#ffffff" stroke="#3b82c4" stroke-width="1.4" stroke-dasharray="6 4"/>
+<text x="52" y="158" font-size="16" class="b" fill="#1c2530">Prompts</text>
+<text x="52" y="177" font-size="12" fill="#5f6b7a">read at the start of a session</text>
+<rect x="52" y="192" width="196" height="23" rx="6" fill="#e6f0fb" stroke="none" stroke-width="1"/>
+<text x="62" y="207.5" font-size="11" class="mono" fill="#1d4f80" font-weight="600">AGENTS.md</text>
+<rect x="52" y="221" width="196" height="23" rx="6" fill="#e6f0fb" stroke="none" stroke-width="1"/>
+<text x="62" y="236.5" font-size="11" class="mono" fill="#1d4f80" font-weight="600">four agent files</text>
+<rect x="52" y="250" width="196" height="23" rx="6" fill="#e6f0fb" stroke="none" stroke-width="1"/>
+<text x="62" y="265.5" font-size="11" class="mono" fill="#1d4f80" font-weight="600">skills</text>
+<rect x="52" y="279" width="196" height="23" rx="6" fill="#e6f0fb" stroke="none" stroke-width="1"/>
+<text x="62" y="294.5" font-size="11" class="mono" fill="#1d4f80" font-weight="600">copilot-instructions.md</text>
+<text x="52" y="388" font-size="11.5" fill="#5f6b7a">Tell agents how to work.</text>
+<text x="52" y="404" font-size="11.5" fill="#5f6b7a">Nothing relies on them alone.</text>
+<path d="M269,274 H293" fill="none" stroke="#8b96a3" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<rect x="298" y="128" width="228" height="292" rx="12" fill="#ffffff" stroke="#d1493f" stroke-width="1.4"/>
+<text x="314" y="158" font-size="16" class="b" fill="#1c2530">Local hook</text>
+<text x="314" y="177" font-size="12" fill="#5f6b7a">on every tool call</text>
+<rect x="314" y="192" width="196" height="23" rx="6" fill="#fdecea" stroke="none" stroke-width="1"/>
+<text x="324" y="207.5" font-size="11" class="mono" fill="#9a2a22" font-weight="600">ticket</text>
+<rect x="314" y="221" width="196" height="23" rx="6" fill="#fdecea" stroke="none" stroke-width="1"/>
+<text x="324" y="236.5" font-size="11" class="mono" fill="#9a2a22" font-weight="600">plan-approval</text>
+<rect x="314" y="250" width="196" height="23" rx="6" fill="#fdecea" stroke="none" stroke-width="1"/>
+<text x="324" y="265.5" font-size="11" class="mono" fill="#9a2a22" font-weight="600">tier-floor</text>
+<rect x="314" y="279" width="196" height="23" rx="6" fill="#fdecea" stroke="none" stroke-width="1"/>
+<text x="324" y="294.5" font-size="11" class="mono" fill="#9a2a22" font-weight="600">slice-paths</text>
+<rect x="314" y="308" width="196" height="23" rx="6" fill="#fdecea" stroke="none" stroke-width="1"/>
+<text x="324" y="323.5" font-size="11" class="mono" fill="#9a2a22" font-weight="600">dangerous-action</text>
+<rect x="314" y="337" width="196" height="23" rx="6" fill="#fdecea" stroke="none" stroke-width="1"/>
+<text x="324" y="352.5" font-size="11" class="mono" fill="#9a2a22" font-weight="600">role</text>
+<text x="314" y="388" font-size="11.5" fill="#5f6b7a">Refuses a write or a command</text>
+<text x="314" y="404" font-size="11.5" fill="#5f6b7a">before it happens.</text>
+<path d="M531,274 H555" fill="none" stroke="#8b96a3" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<rect x="560" y="128" width="228" height="292" rx="12" fill="#ffffff" stroke="#d1493f" stroke-width="1.4"/>
+<text x="576" y="158" font-size="16" class="b" fill="#1c2530">CI gates</text>
+<text x="576" y="177" font-size="12" fill="#5f6b7a">on every pull request</text>
+<rect x="576" y="192" width="196" height="23" rx="6" fill="#fdecea" stroke="none" stroke-width="1"/>
+<text x="586" y="207.5" font-size="11" class="mono" fill="#9a2a22" font-weight="600">ticket</text>
+<rect x="576" y="221" width="196" height="23" rx="6" fill="#fdecea" stroke="none" stroke-width="1"/>
+<text x="586" y="236.5" font-size="11" class="mono" fill="#9a2a22" font-weight="600">tier-floor</text>
+<rect x="576" y="250" width="196" height="23" rx="6" fill="#fdecea" stroke="none" stroke-width="1"/>
+<text x="586" y="265.5" font-size="11" class="mono" fill="#9a2a22" font-weight="600">slice-paths</text>
+<rect x="576" y="279" width="196" height="23" rx="6" fill="#fdecea" stroke="none" stroke-width="1"/>
+<text x="586" y="294.5" font-size="11" class="mono" fill="#9a2a22" font-weight="600">slice-size</text>
+<rect x="576" y="308" width="196" height="23" rx="6" fill="#fdecea" stroke="none" stroke-width="1"/>
+<text x="586" y="323.5" font-size="11" class="mono" fill="#9a2a22" font-weight="600">structure</text>
+<rect x="576" y="337" width="196" height="23" rx="6" fill="#fdecea" stroke="none" stroke-width="1"/>
+<text x="586" y="352.5" font-size="11" class="mono" fill="#9a2a22" font-weight="600">review</text>
+<text x="576" y="388" font-size="11.5" fill="#5f6b7a">Rechecks what was committed, by</text>
+<text x="576" y="404" font-size="11.5" fill="#5f6b7a">the base branch's settings.</text>
+<path d="M793,274 H817" fill="none" stroke="#8b96a3" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<rect x="822" y="128" width="228" height="292" rx="12" fill="#ffffff" stroke="#d1493f" stroke-width="1.4"/>
+<text x="838" y="158" font-size="16" class="b" fill="#1c2530">Branch protection</text>
+<text x="838" y="177" font-size="12" fill="#5f6b7a">on merge</text>
+<rect x="838" y="192" width="196" height="23" rx="6" fill="#fdecea" stroke="none" stroke-width="1"/>
+<text x="848" y="207.5" font-size="11.5" fill="#9a2a22" font-weight="600">approving review required</text>
+<rect x="838" y="221" width="196" height="23" rx="6" fill="#fdecea" stroke="none" stroke-width="1"/>
+<text x="848" y="236.5" font-size="11.5" fill="#9a2a22" font-weight="600">stale approvals dismissed</text>
+<rect x="838" y="250" width="196" height="23" rx="6" fill="#fdecea" stroke="none" stroke-width="1"/>
+<text x="848" y="265.5" font-size="11.5" fill="#9a2a22" font-weight="600">gates check required</text>
+<rect x="838" y="279" width="196" height="23" rx="6" fill="#fdecea" stroke="none" stroke-width="1"/>
+<text x="848" y="294.5" font-size="11.5" fill="#9a2a22" font-weight="600">no force push</text>
+<text x="838" y="388" font-size="11.5" fill="#5f6b7a">Nothing merges without a human</text>
+<text x="838" y="404" font-size="11.5" fill="#5f6b7a">approval and passing gates.</text>
+<path d="M1055,274 H1079" fill="none" stroke="#8b96a3" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<text x="150.0" y="108" font-size="10.5" fill="#1d4f80" text-anchor="middle" font-weight="700" letter-spacing="0.1em">GUIDES</text>
+<path d="M42,120 V114 H258 V120" fill="none" stroke="#3b82c4" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="674.0" y="108" font-size="10.5" fill="#9a2a22" text-anchor="middle" font-weight="700" letter-spacing="0.1em">ENFORCES</text>
+<path d="M304,120 V114 H1044 V120" fill="none" stroke="#d1493f" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="1084" y="240.0" width="80" height="68" rx="10" fill="#e9f4ea" stroke="#5a9a6a" stroke-width="1.4"/>
+<text x="1124.0" y="270.0" font-size="13" class="b" fill="#2c6339" text-anchor="middle">default</text>
+<text x="1124.0" y="288.0" font-size="13" class="b" fill="#2c6339" text-anchor="middle">branch</text>
+<rect x="36" y="442" width="556.0" height="66" rx="10" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<text x="52" y="464" font-size="13" class="b" fill="#8a4b00">Override</text>
+<text x="52" y="482" font-size="11.5" fill="#1c2530">Human only. Names one gate and a reason, and lands in log.md where the PR diff shows it.</text>
+<text x="52" y="498" font-size="11.5" fill="#1c2530">dangerous-action and role cannot be overridden.</text>
+<rect x="608.0" y="442" width="556.0" height="66" rx="10" fill="#e9f4ea" stroke="#5a9a6a" stroke-width="1"/>
+<text x="624.0" y="464" font-size="13" class="b" fill="#2c6339">Audit trail</text>
+<text x="624.0" y="482" font-size="11.5" fill="#1c2530">The hook logs each tool call it sees: ticket, plan version, role, tool, changed files.</text>
+<text x="624.0" y="498" font-size="11.5" fill="#1c2530">Never prompts, commands or file content.</text>
+<text x="36" y="534" font-size="12.5" fill="#5f6b7a">The hook is a guard rail: it can be switched off, and it cannot see what a shell command writes. CI and branch protection catch the result.</text>
+</svg>

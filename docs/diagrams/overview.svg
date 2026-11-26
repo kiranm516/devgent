@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500" width="1200" height="500" role="img" aria-labelledby="t d">
+<title id="t">The devgent ticket path</title>
+<desc id="d">Six stages every ticket passes: triage, plan, approve the plan, implement, review, approve the diff. Each stage shows who acts and the gate that enforces it.</desc>
+<style>
+  text { font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; }
+  .mono { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
+  .h1 { font-size: 24px; font-weight: 700; }
+  .sub { font-size: 14px; }
+  .b { font-weight: 700; }
+</style>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0.8 L9.5,5 L0,9.2 z" fill="#8b96a3"/></marker></defs>
+<rect x="0.5" y="0.5" width="1199" height="499" rx="14" fill="#fbfaf7" stroke="#e3ded4"/>
+<text x="36" y="50" font-size="12" class="h1" fill="#1c2530">One path for every ticket</text>
+<text x="36" y="74" font-size="12" class="sub" fill="#5f6b7a">Agents do the work in between. Humans decide at the two approvals. A gate guards every stage.</text>
+<rect x="1120.24" y="34" width="43.8" height="22" rx="11.0" fill="#fdecea" stroke="#d1493f" stroke-width="1"/>
+<text x="1142.1" y="49.14" font-size="11.5" fill="#9a2a22" text-anchor="middle" font-weight="600">gate</text>
+<rect x="1062.04" y="34" width="50.2" height="22" rx="11.0" fill="#e6f0fb" stroke="#3b82c4" stroke-width="1"/>
+<text x="1087.1" y="49.14" font-size="11.5" fill="#1d4f80" text-anchor="middle" font-weight="600">agent</text>
+<rect x="1003.8399999999999" y="34" width="50.2" height="22" rx="11.0" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<text x="1028.9" y="49.14" font-size="11.5" fill="#8a4b00" text-anchor="middle" font-weight="600">human</text>
+<rect x="33" y="104" width="164" height="204" rx="10" fill="#ffffff" stroke="#e3ded4" stroke-width="1"/>
+<text x="47" y="128" font-size="10" fill="#5f6b7a" font-weight="600" letter-spacing="0.08em">STEP 1</text>
+<text x="47" y="150" font-size="15.5" class="b" fill="#1c2530">Triage</text>
+<rect x="47" y="164" width="50.2" height="22" rx="11.0" fill="#e6f0fb" stroke="#3b82c4" stroke-width="1"/>
+<text x="72.1" y="179.14" font-size="11.5" fill="#1d4f80" text-anchor="middle" font-weight="600">scout</text>
+<rect x="47" y="192" width="56.6" height="22" rx="11.0" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<text x="75.3" y="207.14" font-size="11.5" fill="#8a4b00" text-anchor="middle" font-weight="600">driver</text>
+<text x="47" y="240" font-size="12" fill="#5f6b7a">Read the ticket and</text>
+<text x="47" y="256" font-size="12" fill="#5f6b7a">code, propose a tier</text>
+<path d="M47,272 H183" fill="none" stroke="#e3ded4" stroke-width="1" stroke-linejoin="round"/>
+<text x="47" y="291" font-size="10.5" class="mono" fill="#5f6b7a">TRIAGED</text>
+<path d="M202,206 H222" fill="none" stroke="#8b96a3" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<rect x="75.19999999999999" y="320" width="79.6" height="24" rx="12.0" fill="#fdecea" stroke="#d1493f" stroke-width="1"/>
+<text x="115.0" y="335.96" font-size="11" fill="#9a2a22" text-anchor="middle" font-weight="600">tier-floor</text>
+<rect x="227" y="104" width="164" height="204" rx="10" fill="#ffffff" stroke="#e3ded4" stroke-width="1"/>
+<text x="241" y="128" font-size="10" fill="#5f6b7a" font-weight="600" letter-spacing="0.08em">STEP 2</text>
+<text x="241" y="150" font-size="15.5" class="b" fill="#1c2530">Plan</text>
+<rect x="241" y="164" width="76.0" height="22" rx="11.0" fill="#e6f0fb" stroke="#3b82c4" stroke-width="1"/>
+<text x="279.0" y="179.14" font-size="11.5" fill="#1d4f80" text-anchor="middle" font-weight="600">architect</text>
+<rect x="241" y="192" width="69.5" height="22" rx="11.0" fill="#e6f0fb" stroke="#3b82c4" stroke-width="1"/>
+<text x="275.8" y="207.14" font-size="11.5" fill="#1d4f80" text-anchor="middle" font-weight="600">reviewer</text>
+<text x="241" y="240" font-size="12" fill="#5f6b7a">Write plan.md, then</text>
+<text x="241" y="256" font-size="12" fill="#5f6b7a">try to break it</text>
+<path d="M241,272 H377" fill="none" stroke="#e3ded4" stroke-width="1" stroke-linejoin="round"/>
+<text x="241" y="291" font-size="10.5" class="mono" fill="#5f6b7a">PLANNING</text>
+<path d="M396,206 H416" fill="none" stroke="#8b96a3" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<rect x="272.28" y="320" width="73.4" height="24" rx="12.0" fill="#fdecea" stroke="#d1493f" stroke-width="1"/>
+<text x="309.0" y="335.96" font-size="11" fill="#9a2a22" text-anchor="middle" font-weight="600">structure</text>
+<rect x="421" y="104" width="164" height="204" rx="10" fill="#ffffff" stroke="#d98a1f" stroke-width="1.6"/>
+<text x="435" y="128" font-size="10" fill="#5f6b7a" font-weight="600" letter-spacing="0.08em">STEP 3</text>
+<text x="435" y="150" font-size="15.5" class="b" fill="#1c2530">Approve the plan</text>
+<rect x="435" y="164" width="69.5" height="22" rx="11.0" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<text x="469.8" y="179.14" font-size="11.5" fill="#8a4b00" text-anchor="middle" font-weight="600">approver</text>
+<text x="435" y="240" font-size="12" fill="#5f6b7a">Answer each decision,</text>
+<text x="435" y="256" font-size="12" fill="#5f6b7a">approve on GitHub</text>
+<path d="M435,272 H571" fill="none" stroke="#e3ded4" stroke-width="1" stroke-linejoin="round"/>
+<text x="435" y="291" font-size="10.5" class="mono" fill="#5f6b7a">PLAN_APPROVED</text>
+<path d="M590,206 H610" fill="none" stroke="#8b96a3" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<rect x="453.96" y="320" width="98.1" height="24" rx="12.0" fill="#fdecea" stroke="#d1493f" stroke-width="1"/>
+<text x="503.0" y="335.96" font-size="11" fill="#9a2a22" text-anchor="middle" font-weight="600">plan-approval</text>
+<rect x="615" y="104" width="164" height="204" rx="10" fill="#ffffff" stroke="#e3ded4" stroke-width="1"/>
+<text x="629" y="128" font-size="10" fill="#5f6b7a" font-weight="600" letter-spacing="0.08em">STEP 4</text>
+<text x="629" y="150" font-size="15.5" class="b" fill="#1c2530">Implement</text>
+<rect x="629" y="164" width="88.8" height="22" rx="11.0" fill="#e6f0fb" stroke="#3b82c4" stroke-width="1"/>
+<text x="673.4" y="179.14" font-size="11.5" fill="#1d4f80" text-anchor="middle" font-weight="600">implementer</text>
+<rect x="629" y="192" width="56.6" height="22" rx="11.0" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<text x="657.3" y="207.14" font-size="11.5" fill="#8a4b00" text-anchor="middle" font-weight="600">driver</text>
+<text x="629" y="240" font-size="12" fill="#5f6b7a">One small slice at a</text>
+<text x="629" y="256" font-size="12" fill="#5f6b7a">time, with its tests</text>
+<path d="M629,272 H765" fill="none" stroke="#e3ded4" stroke-width="1" stroke-linejoin="round"/>
+<text x="629" y="291" font-size="10.5" class="mono" fill="#5f6b7a">IMPLEMENTING</text>
+<path d="M784,206 H804" fill="none" stroke="#8b96a3" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<rect x="614.08" y="320" width="165.8" height="24" rx="12.0" fill="#fdecea" stroke="#d1493f" stroke-width="1"/>
+<text x="697.0" y="335.96" font-size="11" fill="#9a2a22" text-anchor="middle" font-weight="600">slice-paths · slice-size</text>
+<rect x="809" y="104" width="164" height="204" rx="10" fill="#ffffff" stroke="#e3ded4" stroke-width="1"/>
+<text x="823" y="128" font-size="10" fill="#5f6b7a" font-weight="600" letter-spacing="0.08em">STEP 5</text>
+<text x="823" y="150" font-size="15.5" class="b" fill="#1c2530">Review</text>
+<rect x="823" y="164" width="69.5" height="22" rx="11.0" fill="#e6f0fb" stroke="#3b82c4" stroke-width="1"/>
+<text x="857.8" y="179.14" font-size="11.5" fill="#1d4f80" text-anchor="middle" font-weight="600">reviewer</text>
+<text x="823" y="240" font-size="12" fill="#5f6b7a">A fresh session checks</text>
+<text x="823" y="256" font-size="12" fill="#5f6b7a">the diff against the plan</text>
+<path d="M823,272 H959" fill="none" stroke="#e3ded4" stroke-width="1" stroke-linejoin="round"/>
+<text x="823" y="291" font-size="10.5" class="mono" fill="#5f6b7a">IN_REVIEW</text>
+<path d="M978,206 H998" fill="none" stroke="#8b96a3" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
+<rect x="863.52" y="320" width="55.0" height="24" rx="12.0" fill="#fdecea" stroke="#d1493f" stroke-width="1"/>
+<text x="891.0" y="335.96" font-size="11" fill="#9a2a22" text-anchor="middle" font-weight="600">review</text>
+<rect x="1003" y="104" width="164" height="204" rx="10" fill="#ffffff" stroke="#d98a1f" stroke-width="1.6"/>
+<text x="1017" y="128" font-size="10" fill="#5f6b7a" font-weight="600" letter-spacing="0.08em">STEP 6</text>
+<text x="1017" y="150" font-size="15.5" class="b" fill="#1c2530">Approve the diff</text>
+<rect x="1017" y="164" width="69.5" height="22" rx="11.0" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<text x="1051.8" y="179.14" font-size="11.5" fill="#8a4b00" text-anchor="middle" font-weight="600">approver</text>
+<text x="1017" y="240" font-size="12" fill="#5f6b7a">A human reads the</text>
+<text x="1017" y="256" font-size="12" fill="#5f6b7a">diff, then it merges</text>
+<path d="M1017,272 H1153" fill="none" stroke="#e3ded4" stroke-width="1" stroke-linejoin="round"/>
+<text x="1017" y="291" font-size="10.5" class="mono" fill="#5f6b7a">APPROVED → DONE</text>
+<rect x="1023.64" y="320" width="122.7" height="24" rx="12.0" fill="#fdecea" stroke="#d1493f" stroke-width="1"/>
+<text x="1085.0" y="335.96" font-size="11" fill="#9a2a22" text-anchor="middle" font-weight="600">branch protection</text>
+<path d="M637,348 V374 H309 V350" fill="none" stroke="#8b96a3" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#ah)" stroke-dasharray="5 4"/>
+<text x="473.0" y="392" font-size="12" fill="#5f6b7a" text-anchor="middle">plan mismatch: stop, revise the plan, approve it again</text>
+<path d="M891,348 V374 H757 V350" fill="none" stroke="#8b96a3" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#ah)" stroke-dasharray="5 4"/>
+<text x="824.0" y="392" font-size="12" fill="#5f6b7a" text-anchor="middle">findings to fix: reopen</text>
+<text x="824.0" y="408" font-size="12" fill="#5f6b7a" text-anchor="middle">the slice, two rounds max</text>
+<path d="M36,432 H1164" fill="none" stroke="#e3ded4" stroke-width="1" stroke-linejoin="round"/>
+<rect x="36" y="446" width="31.6" height="22" rx="11.0" fill="#eef0f3" stroke="#8b96a3" stroke-width="1"/>
+<text x="51.8" y="460.96" font-size="11" class="mono" fill="#1c2530" text-anchor="middle" font-weight="600">T0</text>
+<text x="84" y="461" font-size="12.5" fill="#5f6b7a">A small fix skips steps 2, 3 and 5: a short task note, then normal pull request review.</text>
+<rect x="36" y="472" width="31.6" height="22" rx="11.0" fill="#eef0f3" stroke="#8b96a3" stroke-width="1"/>
+<text x="51.8" y="486.96" font-size="11" class="mono" fill="#1c2530" text-anchor="middle" font-weight="600">T1</text>
+<rect x="76" y="472" width="31.6" height="22" rx="11.0" fill="#eef0f3" stroke="#8b96a3" stroke-width="1"/>
+<text x="91.8" y="486.96" font-size="11" class="mono" fill="#1c2530" text-anchor="middle" font-weight="600">T2</text>
+<text x="124" y="487" font-size="12.5" fill="#5f6b7a">Everything else takes the full path. The files a change touches set the lowest tier it can have.</text>
+</svg>

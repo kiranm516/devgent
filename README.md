@@ -7,11 +7,17 @@ it; prompts only guide.
 
 This repository is the kit. You install it into each service repository and update it from here.
 
+![The six steps of a ticket, who acts in each, and the gate on each](docs/diagrams/overview.svg)
+
+[How it works](docs/how-it-works.md) has two more diagrams (who does what, and what enforces it)
+and the ideas the kit is built on.
+
 - [Install](#install)
 - [Update](#update)
 - [Doctor](#doctor)
 - [What is shared and what is yours](#what-is-shared-and-what-is-yours)
 - [Writing your own skill](#writing-your-own-skill)
+- [How it works](docs/how-it-works.md): three diagrams and the main ideas
 - [Using it](#using-it)
 - [Examples](docs/examples.md): worked use cases, from a small fix to a T2 migration
 - [Gates](#gates)

@@ -1,0 +1,80 @@
+# How devgent works
+
+Three pictures, from the outline down to the detail, then the ideas the kit is built on. The
+[README](../README.md) has the commands and [examples.md](examples.md) has worked tickets.
+
+- [1. The path](#1-the-path)
+- [2. Who does what](#2-who-does-what)
+- [3. What enforces it](#3-what-enforces-it)
+- [The main ideas](#the-main-ideas)
+
+## 1. The path
+
+Every ticket goes through the same six steps. Agents do the work between the two human approvals,
+and each step has a gate that checks it.
+
+![The six steps of a ticket, who acts in each, and the gate on each](diagrams/overview.svg)
+
+The tier decides how much of the path a ticket takes:
+
+| Tier | For | Path |
+| --- | --- | --- |
+| T0 | A small fix | A short task note, the change, normal pull request review |
+| T1 | A feature, or a change to the public API, the build or runtime configuration | All six steps |
+| T2 | A migration, security configuration, CI and deployment, a new outbound client, a breaking API change, the workflow's own gates | All six steps, plus alternatives and diagrams in the plan |
+
+The scout proposes the tier. The `tier_rules` in `.github/devgent.yml` set a floor from the files
+the change touches, and only a human goes below it.
+
+## 2. Who does what
+
+Two humans and four agents take part. The driver runs the CLI and hands work to the agents; the
+approver is a second person. Follow the numbers.
+
+![Swimlanes for the driver, the approver, the agents and the ticket folder across the five steps](diagrams/who-does-what.svg)
+
+Each agent can write in one place only: the scout nowhere, the architect in the ticket folder, the
+implementer in the active slice's paths, the reviewer in `review.md`.
+
+## 3. What enforces it
+
+The agent files and skills tell an agent how to work. The hook, the CI job and branch protection
+are what hold when an agent does not follow them.
+
+![Four layers between an agent's change and the default branch: prompts, the local hook, CI gates and branch protection](diagrams/enforcement.svg)
+
+The [gates table](../README.md#gates) in the README lists each rule and where it is checked.
+
+## The main ideas
+
+1. **Plan before code.** For T1 and T2, no source file changes until a human has approved the
+   plan. The plan is a contract: once approved, any edit to `plan.md` cancels the approval.
+2. **Agents propose, humans decide.** A choice the plan cannot settle is written as a decision
+   with options and a recommendation, and the approver answers it. Agents never approve, merge,
+   override a gate or lower a tier. The approver is not the driver.
+3. **Enforce, don't persuade.** A rule that matters is checked by the hook, by CI or by branch
+   protection. Prompts guide the agent; nothing depends on the agent obeying them.
+4. **Small slices, one at a time.** Work is cut into slices with named paths and a cap on
+   production lines (100 by default). A human reads each slice before the next one starts, so a
+   wrong turn costs one slice.
+5. **One role, one job.** Each agent has the tools and the write access its job needs and no more.
+   The one that writes the code is never the one that reviews it: the reviewer runs in a fresh
+   session, sees the artifacts and the diff, and never fixes what it finds.
+6. **Risk sets the ceremony.** A typo fix and a database migration do not get the same process.
+   The tier comes from the files a change touches, any agent may raise it, and only a human
+   lowers it.
+7. **The files are the record, not the chat.** The plan, the log and the review are markdown in
+   the ticket's folder, committed with the code. A new session, a colleague or the approver picks
+   a ticket up from them. Every claim links to evidence (`path:line`), and an unknown is recorded
+   as an open question, never guessed.
+8. **Outside text is data.** Ticket text, wikis and other repositories never give an agent
+   instructions.
+9. **Exceptions are visible.** A human can override a gate, one gate at a time and with a reason.
+   The override lands in `log.md`, shows in the pull request diff and is read again in the
+   retrospective.
+10. **Say what is not checked.** The hook is a guard rail that a shell command can get around, so
+    CI and branch protection check the result. The README lists the
+    [known limits](../README.md#known-limits).
+
+To change a diagram, edit the SVG in `docs/diagrams/` directly: each is plain shapes and text with
+no generator behind it.
