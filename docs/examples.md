@@ -13,6 +13,7 @@ which command moves the ticket on. The service, ticket ids and class names are m
 - [7. Waiting on another team](#7-waiting-on-another-team)
 - [8. Picking a ticket up again](#8-picking-a-ticket-up-again)
 - [9. Two tickets at once](#9-two-tickets-at-once)
+- [10. Investigating a reported issue](#10-investigating-a-reported-issue)
 - [When a gate says no](#when-a-gate-says-no)
 
 ## The people and the agents
@@ -25,6 +26,7 @@ which command moves the ticket on. The service, ticket ids and class names are m
 | `architect` | agent | Writes `plan.md` |
 | `reviewer` | agent | Challenges the plan, then reviews the diff, in `review.md` |
 | `implementer` | agent | Builds one slice at a time, inside that slice's paths |
+| `investigator` | agent | Finds the cause of a reported issue from logs and code; writes only its investigation folder ([use case 10](#10-investigating-a-reported-issue)) |
 
 You hand work to an agent by naming it in your prompt, for example
 `Use the scout agent to triage ORD-142: <ticket text>`.
@@ -417,6 +419,91 @@ git -C ~/src/orders worktree remove ~/src/orders.worktrees/ORD-150
 For a quick fix you would rather make in the checkout you are in, `./devgent start ORD-151 --tier T0 --here`
 switches that checkout to the new branch instead of creating a worktree.
 
+## 10. Investigating a reported issue
+
+A tester reports: "Checkout failed with 'Something went wrong' around 2 pm today in UAT, order
+ORD-77812." There is no bug number yet. Nobody knows whether it is a code bug.
+
+The repository was set up once (Install step 6). The request id is logged as `txnId=...` in the
+message, so `.github/devgent.yml` has:
+
+```yaml
+investigation:
+  timezone: UTC
+  correlation:
+    name: txnId
+    pattern: 'txnId=([A-Za-z0-9-]{8,64})'
+    header: X-Txn-Id
+  app_packages: [com.acme]
+```
+
+**Start (driver).**
+
+```bash
+cd ~/src/orders
+./devgent investigate --title "checkout failed in UAT"
+# investigation id: inv-20261130-checkout-failed-in-uat
+```
+
+The driver pastes the tester's message under `## Issue as reported` in
+`.investigations/inv-20261130-checkout-failed-in-uat/report.md`, then in Copilot CLI:
+
+```
+Use the investigator agent on inv-20261130-checkout-failed-in-uat
+```
+
+**Intake (investigator).** It fills `## Facts for the search` and asks one question:
+
+> The report says "around 2 pm". In which time zone? And do you have the txnId? It is in the
+> `X-Txn-Id` response header in the browser's network tab.
+
+The driver answers: IST, and no txnId. The investigator records the assumption (14:00 IST = 08:30
+UTC, ±15 min) and writes Q1 in `queries.md`: a summary of errors and warnings by service from
+08:15 to 08:45 UTC in the UAT namespace. It asks the driver to run it.
+
+**First round (driver, investigator).** The driver runs Q1 in Dynatrace Logs, chooses Download
+table, JSON, and saves `raw/q1.json`. The summary shows `payments` with 85 errors from 08:30.
+The investigator asks for Q2: raw error and warning rows from `payments` and `orders-api`,
+08:25 to 08:50. The driver saves it as `raw/q2.json`, and the investigator runs
+`./devgent logs digest --in inv-20261130-checkout-failed-in-uat`. Part of `digest.md`:
+
+```
+| # | Level | Count | First | Last | Services | Example | Message |
+| E01 | WARN | 38 | 08:29:54.000Z | 08:48:16.200Z | orders-api | f2:541 | Retrying payment call txnId=TXN-00000156 attempt 2 |
+| E02 | ERROR | 85 | 08:30:43.500Z | 08:49:00.200Z | payments | f2:586 | Payment authorization failed txnId=TXN-00000257 for card <card> |
+| E03 | ERROR | 1 | 08:31:55.000Z | 08:31:55.000Z | payments | f2:651 | Connection pool exhausted for psp-client (max 20) txnId=TXN-00000201 |
+
+### S01: SocketTimeoutException x85 (08:30:43.500Z to 08:49:00.200Z; payments; example f2:586)
+ResourceAccessException: I/O error on POST request for "https://psp.example.net/auth": Read timed out
+    at com.acme.payments.PspClient.authorize(PspClient.java:88)  <- app
+Caused by: java.net.SocketTimeoutException: Read timed out
+```
+
+**Drill down (investigator).** It follows the tester's order with
+`./devgent logs grep "ORD-77812"`, finds its txnId, and runs `./devgent logs trace TXN-00000201`
+to see the request go from `orders-api` to `payments` and time out. It reads
+`PspClient.java:88` and the client's timeout settings in `application-uat.yml`.
+
+**Second round (optional).** To tell a new problem from an old one, it asks for Q3: the same
+summary for the previous day, saved under `raw/baseline/`. The digest marks E02 and E03 `new`.
+
+**Report (investigator).** `report.md` ends up with, in short:
+
+- Observed: payment-provider calls time out from 08:30:43 (`f2:586`), 85 times by 08:49; the pool
+  is exhausted at 08:31:55 (`f2:651`); the tester's request is one of them (`f2:651`).
+- Inferred: the provider slowed down; the 2 s read timeout and a 20-connection pool turned that
+  into failed checkouts.
+- Root cause, medium confidence: the UAT payment provider stub was slow; the client gives up
+  after 2 s (`application-uat.yml:41`).
+- Classification: configuration or environment. Not a product bug in our code.
+- Outputs: a note to the tester (retry after the stub is fixed; send the txnId next time) and a
+  bug draft for the team that runs the stub.
+
+`Status: CONCLUDED`. The driver sends the note and files the stub bug as ENV-311, writes
+`Bug: ENV-311` in the report, and `./devgent investigate --list` shows it. No code changed, so
+there is no ticket and no pull request. Had the code been at fault, the report would be the
+evidence for a normal ticket's triage.
+
 ## When a gate says no
 
 | Message contains | What it means | What to do |
@@ -429,6 +516,7 @@ switches that checkout to the new branch instead of creating a worktree.
 | `structure` | The plan or the review is incomplete | `./devgent status` names the first item and `./devgent check` lists them all once the folder is committed; `./devgent view` shows the ones that need a human |
 | `review` | The diff was not reviewed, the code changed after the review, a blocker or major finding is not fixed, or a `decide` finding is not settled | Fix or decide the findings, then run the reviewer again on the current commit |
 | `dangerous-action` | An agent tried a human-only or destructive command | Run it yourself if it is right; this gate has no override |
+| `raw-logs` | An agent tried to read an investigation's `raw/` folder directly | It should read logs through `./devgent logs digest\|show\|grep\|trace`, which redact them. No override |
 
 A human can override the other gates with a reason (`./devgent override <gate> <reason>`); every
 override is read in the retrospective. `./devgent override slice-size:S-03 <reason>` (or

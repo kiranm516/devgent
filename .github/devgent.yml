@@ -38,6 +38,32 @@ review:
 # Host names (substrings) agents may never call, e.g. "api.prod.example.com".
 production_hosts: []
 
+# Investigating a reported issue from logs, with no code change: `./devgent investigate`
+# and `./devgent logs`. Investigation folders hold downloaded logs, so they are kept out of
+# git (in .git/info/exclude) and never committed.
+investigation:
+  dir: .investigations
+  # manual: a person runs the agent's queries in Dynatrace and downloads the results as JSON.
+  # dynatrace-mcp: the agent runs them through the Dynatrace MCP server (configure the server
+  # in your Copilot MCP settings; results it returns are not redacted by the kit).
+  source: manual
+  # Time zone of log timestamps that carry none (plain-text logs often don't): UTC or an
+  # offset such as +05:30. Dynatrace's own timestamps carry a zone and are not affected.
+  timezone: UTC
+  # The request id your services log, so one request can be followed across services.
+  # `field` if Dynatrace extracts it as an attribute; else `pattern`, a regular expression that
+  # finds it in the message text (one group: the id). Leave empty if there is none.
+  correlation:
+    name:            # what people call it, e.g. txnId
+    field:           # e.g. txn.id
+    pattern:         # e.g. 'txnId=([A-Za-z0-9-]{8,64})'
+    header:          # the HTTP header it travels in, e.g. X-Txn-Id
+    example:         # a made-up value in the real format, so agents recognise it in a report
+  # Your code's packages: their stack frames are marked, and stack traces are grouped by them.
+  app_packages: []   # e.g. ["com.acme"]
+  # Extra regular expressions to redact, beyond emails, tokens, secrets and card numbers.
+  redact: []
+
 # The scout proposes a tier; these rules set a floor it cannot go below.
 # Generic Gradle / Spring Boot set: tune per repository and note misfires.
 tier_rules:

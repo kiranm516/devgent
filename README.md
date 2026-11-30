@@ -19,6 +19,7 @@ and the ideas the kit is built on.
 - [Writing your own skill](#writing-your-own-skill)
 - [How it works](docs/how-it-works.md): three diagrams and the main ideas
 - [Using it](#using-it)
+- [Investigating a reported issue](#investigating-a-reported-issue): logs in, root cause out, no code change
 - [Examples](docs/examples.md): worked use cases, from a small fix to a T2 migration
 - [Gates](#gates)
 - [Known limits](#known-limits)
@@ -42,6 +43,7 @@ Typically it is:
 3. **Owners**: replace the placeholders in `.github/CODEOWNERS` and uncomment the rules.
 4. **Merge**: commit, open a pull request and merge it. The `gates` check fails on this first PR because it carries no ticket folder, so merge it before step 5.
 5. **Branch protection** on the default branch (repository admin): require a pull request with one approving review, dismiss stale approvals on new commits, require the `gates` status check, block force pushes.
+6. **Investigations** (optional, for diagnosing reported issues from logs): in `.github/devgent.yml` set `investigation.correlation` (how your request id appears in the logs), `investigation.app_packages` (your base package) and, if your plain-text logs carry no zone, `investigation.timezone`. Fill the `## Observability` section of `.github/copilot-instructions.md`. `doctor` lists what is still unset under "Investigations (optional)". Nothing to do on GitHub. See [Investigating a reported issue](#investigating-a-reported-issue).
 
 The installer never destroys what is already there. An existing `AGENTS.md` or `CODEOWNERS` (in any of GitHub's three locations) is kept, and it tells you what to merge in. If one of the kit's own paths already holds a different file, it stops and lists the files; `--force` lets the kit replace them.
 
@@ -77,6 +79,7 @@ It checks, and gives a fix for each problem:
 | --- | --- |
 | Kit | installed version, shared files missing or edited locally, newer version available |
 | Configuration | settings file loads, conventions still have TODOs, CODEOWNERS has real owners |
+| Investigations (optional) | correlation id, application packages and log time zone are set; the conventions have an `## Observability` section. Notes only, never a warning |
 | Local hook | runs the registered hook with a test force push and expects it to be blocked |
 | Developer machine | Python version, Copilot CLI, `gh` installed and logged in |
 | GitHub | default branch requires a PR with an approval, dismisses stale approvals, requires `gates`, blocks force pushes |
@@ -88,15 +91,16 @@ It exits non-zero when there is a problem, so it can run in a setup script. `--o
 
 | | Files | On update |
 | --- | --- | --- |
-| **Shared** (the kit) | `devgent`, `devgent.cmd`, `.github/hooks/devgent.json`, `.github/hooks/devgent/`, the four agents in `.github/agents/`, the four skills in `.github/skills/`, `.github/workflows/agent-gates.yml`, `docs/agent-work/_templates/`, `AGENTS.md` | Replaced. Do not edit them in a service repository; change them here. |
+| **Shared** (the kit) | `devgent`, `devgent.cmd`, `.github/hooks/devgent.json`, `.github/hooks/devgent/`, the five agents in `.github/agents/`, the five skills in `.github/skills/`, `.github/workflows/agent-gates.yml`, `docs/agent-work/_templates/`, `AGENTS.md` | Replaced. Do not edit them in a service repository; change them here. |
 | **Yours** (per repository) | `.github/devgent.yml` (slice cap, WIP limits, tier path rules, worktree location), `.github/copilot-instructions.md` (conventions), `.github/CODEOWNERS` | Created on first install, then never touched |
 | **Yours** (per ticket) | `docs/agent-work/<ticket-id>/` | Never touched |
+| **Yours** (per investigation, local only) | `.investigations/<id>/` | Never touched, never committed |
 
-Your own agents, skills and workflows next to the kit's are left alone. The kit's four skill folders and `docs/agent-work/_templates/` belong to it whole: if you add a file inside one, install and update stop and list it instead of deleting it.
+Your own agents, skills and workflows next to the kit's are left alone. The kit's five skill folders and `docs/agent-work/_templates/` belong to it whole: if you add a file inside one, install and update stop and list it instead of deleting it.
 
 ## Writing your own skill
 
-The kit ships four skills as a baseline, not a complete set. Add your team's own in
+The kit ships five skills as a baseline, not a complete set. Add your team's own in
 `.github/skills/<name>/SKILL.md`, next to the kit's. Each kit skill is an example of one kind:
 
 | Kind | Example | Shape |
@@ -105,6 +109,7 @@ The kit ships four skills as a baseline, not a complete set. Add your team's own
 | Design checklist | `spring-rest-api-design` | What a plan section must state |
 | Technique | `spring-boot-testing` | A table for choosing, then rules for doing |
 | Review pass | `secure-api-review` | What to look for, each tied to a concrete failure |
+| Procedure | `log-investigation` | Steps in order, templates for what to produce, and a reference file |
 
 A skill is worth writing when all three are true:
 
@@ -128,7 +133,7 @@ Everything goes through `./devgent` (`devgent` on Windows). When in doubt, run `
 it shows where the ticket stands and the next command to run. [docs/examples.md](docs/examples.md)
 walks through nine use cases with a complete sample plan.
 
-Two humans and four agents take part. The **driver** runs Copilot CLI and hands work to the agents
+Two humans and four agents take part in a ticket. The **driver** runs Copilot CLI and hands work to the agents
 by naming one in the prompt ("Use the scout agent to triage ABC-123"). The **approver** is a second
 person who answers the plan's decisions and approves on GitHub.
 
@@ -203,6 +208,86 @@ cd ../orders.worktrees/ORD-142 && copilot     # one agent session per ticket
 - **Shared state.** The approval cache, the audit log and `view` pages live in the main checkout's `.git/devgent/`, shared by every worktree. The hook judges each write by the worktree it runs in; another ticket's worktree is outside the repository to it.
 - **Cleaning up.** After `DONE`, `./devgent status` prints the `git worktree remove` command. The branch stays until you delete it.
 
+## Investigating a reported issue
+
+Not every report needs a code change first. When someone reports an error and the logs are the
+evidence, the **investigator** agent works out what happened without touching code: it narrows down
+which logs to pull, writes the Dynatrace queries, reads a redacted digest of what you download, maps
+stack traces to code, and drafts a bug, a note to the reporter or a note for the BA. A person sends
+whatever it drafts. There is no plan, no slices and no pull request.
+
+Setup is once per repository: step 6 of [Install](#install). Then, for each reported issue:
+
+1. **Start.** `./devgent investigate --title "payment timeout at checkout"` prints the id,
+   e.g. `inv-20261130-payment-timeout-at-checkout`; pass a bug number instead if there is one
+   (`./devgent investigate BUG-42`). It creates `.investigations/<id>/` with `report.md`,
+   `queries.md` and `raw/`, kept out of git.
+2. **Hand over the report.** Paste what was reported under `## Issue as reported` in `report.md`,
+   then in Copilot CLI: `Use the investigator agent on <id>`.
+3. **Answer its questions.** It asks only for what narrows the search: the correlation id first,
+   then the time with its time zone, the environment, what the user did.
+4. **Run its query.** It writes each query in `queries.md` with the reason. Run it in Dynatrace
+   (Logs, Advanced mode, or a Notebook), choose **Download table, JSON**, and save it as
+   `.investigations/<id>/raw/q1.json`. Tell the agent it is there; it runs `./devgent logs digest`
+   and reads the result.
+5. **Repeat** until it concludes; two or three queries is usual. It never reads `raw/` itself.
+6. **Act on the report.** `report.md` ends with the root cause, its confidence, a classification
+   and the drafts that apply: a bug, a note to the reporter, a note for the BA. You file or send
+   them, then put the bug number on the report's `Bug:` line. If the fix is a code change, start a
+   normal ticket; the report is the scout's evidence.
+
+`./devgent investigate --list` shows every investigation with its status, bug number and title.
+
+| Command | What it does |
+| --- | --- |
+| `./devgent investigate [<id>] [--title "..."]` | Creates `.investigations/<id>/` with `report.md`, `queries.md`, `raw/` and `raw/baseline/`, and adds the folder to `.git/info/exclude`. Without an id it makes one from the date and the title (or four random characters): `inv-20261130-payment-timeout` |
+| `./devgent investigate --list` | Every investigation with its status, bug number (once filed) and title, most recent first |
+| `./devgent logs digest` | Summarizes everything in `raw/` into `digest.md`, typically a few thousand tokens however large the export: each kind of error once with a count and first and last time, stack traces grouped by where they were thrown, a timeline, and the requests that failed. `--around <time> --window 15m` or `--from/--to` narrows it; `--id <correlation id>` adds that request's timeline |
+| `./devgent logs show f2:1534 [--context 3]` | Prints records in full by the digest's references |
+| `./devgent logs grep <regex> [--level ERROR]` | Finds records; searches the real text and prints the redacted one |
+| `./devgent logs trace <id>` | Every record of one request, across services, in time order |
+
+- **Formats.** Dynatrace JSON downloads (and query API results), JSON lines, CSV and plain-text
+  logs, also inside `.gz` or `.zip`. Logs whose message is itself JSON (logstash-style) are unpacked.
+- **Redaction.** Everything `logs` prints has emails, tokens, secrets, JWTs and card numbers
+  masked, plus any pattern in `investigation.redact`; `logs grep` searches the redacted text too,
+  so it cannot confirm a guessed value. The hook blocks the direct ways for an agent to read `raw/`:
+  file tools on it, searches of an investigation folder, and shell commands that name the folder,
+  a `raw/` path, or run inside it. Like every local hook it is a guard rail, not a sandbox: a
+  repository-wide search or a script written to get around it can still reach the files. Pattern
+  redaction misses what it has no pattern for (names, addresses): add your own to
+  `investigation.redact`, and prefer exports that leave payload fields out.
+- **References.** `f2:1534` is file 2, record 1534. File numbers are recorded in
+  `sources.json` the first time a file is read and never change, so references cited in
+  `report.md` stay valid when more exports are added.
+- **Time zones.** Dynatrace timestamps carry a zone. Plain-text logs often don't: set
+  `investigation.timezone` (e.g. `+05:30`) to the zone they were written in, or every time read
+  from them is off. `--around` times without a zone are read the same way.
+- **Size.** Each file is read into memory; one over 300 MB (after unpacking) is skipped with a
+  note. `show`, `grep` and `trace` re-read the exports on every call, so keep exports to what the
+  query needs.
+- **Cut-off exports.** The Dynatrace UI downloads at most 1,000 rows. A file with exactly 1,000
+  (or 10,000, 100,000) records is flagged, and the agent narrows the query instead of concluding.
+- **Baseline.** Save the same query over a healthy window in `raw/baseline/`; the digest marks
+  the errors that are `new`.
+- **Your correlation id.** Set `investigation.correlation` in `.github/devgent.yml`: the field name
+  if Dynatrace extracts it, or a regular expression that finds it in the message. Set
+  `investigation.app_packages` to your packages so stack frames from your code are marked. Write
+  how the id travels (headers, queues, where it is lost) under `## Observability` in
+  `.github/copilot-instructions.md`.
+- **Dynatrace MCP (optional).** Without it, a person runs each query and downloads the result;
+  that is the default and needs no setup. To let the agent run queries itself:
+  1. Add the [Dynatrace MCP server](https://www.dynatrace.com/hub/detail/dynatrace-mcp-server/) to
+     Copilot under the name `dynatrace` (the investigator's tool list names `dynatrace/*`), with a
+     token that can only read logs, and a small `DT_GRAIL_QUERY_BUDGET_GB`.
+  2. Set `investigation.source: dynatrace-mcp` in `.github/devgent.yml`.
+
+  What the server returns does not pass through the kit's redaction, so the skill keeps those
+  queries to counts and a few named fields. This mode has not been tried on a real tenant yet.
+
+[Example 10](docs/examples.md#10-investigating-a-reported-issue) walks through a whole
+investigation.
+
 ## Gates
 
 | Rule | Local hook | CI |
@@ -239,6 +324,7 @@ Only a human sets an override. Each names one gate and a reason, and is reviewed
 - **Role and model.** The CLI reports the agent only for subagents and never the model, so role limits apply only then, and the audit log's `model` is empty unless `COPILOT_MODEL` is set.
 - **Per-agent models.** The agent files leave `model` as a comment; whether the CLI honours it for subagents is unconfirmed.
 - **Not machine-checked:** one plan awaiting approval per driver, that the tests a plan names exist in the diff, and breaking API changes (pass `--breaking-api-change` to `devgent check` in the workflow file, from your own detector).
+- **Investigations.** Redaction is by pattern: it misses names, addresses and anything it has no pattern for. The hook keeps agents out of `raw/` by the direct routes only; a repository-wide search may still reach it if the search tool ignores `.git/info/exclude`. Each export is read into memory (300 MB cap per file). The DQL templates follow Dynatrace's documentation but field names vary by tenant. MCP mode is untested.
 - **Not built:** dynamic workflows, telemetry export, metrics reporting, calibration exercises.
 
 ## Working on the kit

@@ -53,6 +53,10 @@ says what it is, why it waits, and what would bring it back. The implemented one
 - Stripping the format comment from a scaffolded `log.md` (P-10). Agents still append their own
   lines and need the format somewhere first.
 
+- Streaming the log exports and an index for `logs show|grep|trace` (investigations). Each file
+  is read whole (capped at 300 MB) and every command re-parses all of them. Bring back when a real
+  export is too slow or too large.
+
 ## Dropped
 
 - **Reviewer pass per slice for T2 (P-26).** Reopening a slice for a fix round removed most of

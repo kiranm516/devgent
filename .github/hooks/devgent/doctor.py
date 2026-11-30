@@ -113,6 +113,31 @@ class Doctor:
             self.add(OK, "CODEOWNERS has %d active rules" % len(active))
         return loaded
 
+    def investigation(self, settings):
+        """Optional setup for investigating reported issues from logs. Only notes: a repository
+        that never investigates should not see warnings for it."""
+        self.section = "Investigations (optional)"
+        corr = settings.correlation
+        if corr.get("field") or corr.get("pattern"):
+            self.add(OK, "correlation id%s is read from %s" % (
+                " " + corr["name"] if corr.get("name") else "", "field `%s`" % corr["field"] if corr.get("field") else "the message text"))
+        else:
+            self.add(INFO, "investigation.correlation is not set, so the digest cannot follow one request across "
+                           "services; set `field` or `pattern` in %s" % config.SETTINGS_PATH)
+        if settings.app_packages:
+            self.add(OK, "application packages: %s" % ", ".join(settings.app_packages))
+        else:
+            self.add(INFO, "investigation.app_packages is empty, so stack traces do not mark your own code; "
+                           "set it to your base package, e.g. [com.acme]")
+        self.add(INFO, "log times without a zone are read as %s (investigation.timezone)" % settings.log_timezone)
+        text = self._read(".github/copilot-instructions.md") or ""
+        if "## Observability" not in text:
+            self.add(INFO, ".github/copilot-instructions.md has no `## Observability` section; copy it from the "
+                           "kit's template so the investigator knows where the correlation id is lost")
+        if settings.log_source == "dynatrace-mcp":
+            self.add(INFO, "investigation.source is dynatrace-mcp: configure the Dynatrace MCP server in Copilot "
+                           "under the name `dynatrace`, with a read-only token (see the kit's README)")
+
     def hook(self):
         self.section = "Local hook"
         path = ".github/hooks/devgent.json"
@@ -275,6 +300,7 @@ class Doctor:
             self.section = "GitHub"
             self.add(WARN, "branch protection not checked (gh is unavailable)")
         if settings:
+            self.investigation(settings)
             self.ticket(settings)
         return self
 

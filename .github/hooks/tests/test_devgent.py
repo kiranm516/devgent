@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import unittest
 
-from devgent import __main__ as cli, ci, config, doctor, flow, hook, install, ticket as tk, view
+from devgent import __main__ as cli, ci, config, doctor, flow, hook, install, logs, ticket as tk, view
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
@@ -177,8 +177,8 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual((sparse.slice_cap, sparse.artifact_root, sparse.max_fix_rounds), (100, "docs/agent-work", 2))
         self.assertEqual(sparse.production_paths, ["**/src/main/**"])
         self.assertEqual(sorted(sparse.defaulted), [
-            "artifact_root", "review.max_fix_rounds", "review.max_plan_objections",
-            "slice.max_production_lines", "slice.production_paths"])
+            "artifact_root", "investigation.dir", "investigation.source", "review.max_fix_rounds",
+            "review.max_plan_objections", "slice.max_production_lines", "slice.production_paths"])
         self.assertEqual(sorted(sparse.unknown), ["production_host", "slice.max_lines"])
         # a missing rule set would remove every tier floor, so it has no default
         with self.assertRaises(config.ConfigError) as ctx:
@@ -1413,6 +1413,24 @@ class InstallTest(unittest.TestCase):
         self.assertTrue(any("shared files match" in m for m in found))
         self.assertIn("fix:", report.text())
         self.assertIn("1. ", report.todo())
+
+    def test_doctor_notes_unset_investigation_settings_without_warning(self):
+        install.install(self.target, REPO)
+        found, report = self.results()
+        notes = [m for m, lvl in found.items() if m.startswith("investigation.")]
+        self.assertTrue(any("correlation is not set" in m for m in notes))
+        self.assertTrue(all(found[m] == doctor.INFO for m in notes))
+        self.assertNotIn("investigation", report.todo())
+        settings = self.read(".github/devgent.yml")
+        settings = settings.replace("    pattern:         # e.g.", "    pattern: 'txnId=(\\S+)'  # e.g.")
+        settings = settings.replace("  app_packages: []", "  app_packages: [com.acme]")
+        self.write(".github/devgent.yml", settings)
+        found, _ = self.results()
+        self.assertEqual(found["correlation id is read from the message text"], doctor.OK)
+        self.assertEqual(found["application packages: com.acme"], doctor.OK)
+        conventions = self.read(".github/copilot-instructions.md").replace("## Observability", "## Other")
+        self.write(".github/copilot-instructions.md", conventions)
+        self.assertTrue(any("no `## Observability` section" in m for m in self.results()[0]))
 
     def test_doctor_finds_broken_setups(self):
         install.install(self.target, REPO)

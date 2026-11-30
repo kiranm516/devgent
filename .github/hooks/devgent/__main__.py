@@ -14,6 +14,18 @@ Every day
   answer D-01 A [note]           write the approver's answer to a decision into plan.md
   override <gate> <reason>       record a human override of one gate (slice-size:S-03 for one slice)
 
+Investigate a reported issue from logs (no code change)
+  investigate [<id>] [--title "<what was reported>"]
+                                 make a folder for the logs and the report, excluded from git;
+                                 without an id it makes one, e.g. inv-20261130-payment-timeout
+  investigate --list             every investigation: id, status, bug number, title
+  logs digest [--around T --window 15m | --from T --to T] [--id ID]
+                                 summarize the downloaded logs into digest.md, redacted
+  logs show f2:1534 [--context 3]  print records in full (redacted), by the digest's references
+  logs grep <regex> [--level ERROR]  find records; prints references
+  logs trace <id>                every record of one request, by correlation id or trace id
+      (every logs command takes --in <id>; the default is the most recent investigation)
+
 Setup
   doctor                         find problems with this repository's setup
   update [--ref v1.2.0]          update the kit in this repository, optionally pinned to a tag
@@ -25,7 +37,7 @@ import os
 import subprocess
 import sys
 
-from . import ci, config, doctor, flow, hook, install, ticket as tk, view
+from . import ci, config, doctor, flow, hook, install, logs, ticket as tk, view
 
 
 def _parser():
@@ -70,6 +82,32 @@ def _parser():
     p = sub.add_parser("override")
     p.add_argument("gate")
     p.add_argument("reason", nargs="+")
+    p = sub.add_parser("investigate")
+    p.add_argument("id", nargs="?", help="the bug or incident number, if there is one "
+                                         "(default: inv-<date>-<words of the title, or 4 random characters>)")
+    p.add_argument("--title", help="what was reported, in a few words; also names the folder when there is no id")
+    p.add_argument("--list", action="store_true", help="list the investigations in this repository")
+    p = sub.add_parser("logs")
+    lsub = p.add_subparsers(dest="logs_cmd", metavar="action")
+    lsub.required = True
+    q = lsub.add_parser("digest")
+    q.add_argument("--around", metavar="TIME", help="center of the window, ISO 8601 with zone, e.g. 2026-11-30T14:05+05:30")
+    q.add_argument("--window", help="half-width around --around (default 15m)")
+    q.add_argument("--from", dest="start", metavar="TIME")
+    q.add_argument("--to", dest="end", metavar="TIME")
+    q.add_argument("--id", dest="trace_id", metavar="ID", help="add the timeline of this correlation or trace id")
+    q.add_argument("--max-chars", type=int, default=40000, help="cap on the digest's size (default 40000)")
+    q = lsub.add_parser("show")
+    q.add_argument("refs", nargs="+", metavar="REF")
+    q.add_argument("--context", type=int, default=0, help="records before and after, from the same file")
+    q = lsub.add_parser("grep")
+    q.add_argument("pattern")
+    q.add_argument("--limit", type=int, default=50)
+    q.add_argument("--level")
+    q = lsub.add_parser("trace")
+    q.add_argument("wanted", metavar="ID")
+    for q in lsub.choices.values():
+        q.add_argument("--in", dest="inv", metavar="ID", help="investigation id (default: the most recent)")
     p = sub.add_parser("doctor")
     p.add_argument("--offline", action="store_true", help="skip checks that need the network")
     p = sub.add_parser("update")
@@ -124,6 +162,20 @@ def _update(root, args):
     return 1 if code else 0
 
 
+def _logs(root, args):
+    if args.logs_cmd == "digest":
+        if args.around and (args.start or args.end):
+            raise SystemExit("use --around or --from/--to, not both")
+        logs.digest(root, args.inv, around=args.around, width=args.window, start=args.start, end=args.end,
+                    trace_id=args.trace_id, max_chars=args.max_chars)
+    elif args.logs_cmd == "show":
+        logs.show(root, args.refs, args.inv, context=args.context)
+    elif args.logs_cmd == "grep":
+        logs.grep(root, args.pattern, args.inv, limit=args.limit, level=args.level)
+    else:
+        logs.trace(root, args.wanted, args.inv)
+
+
 def main(argv=None):
     args = _parser().parse_args(argv)
     if args.cmd == "hook":
@@ -171,7 +223,14 @@ def main(argv=None):
                       "were not checked: commit the ticket folder and run it again. `./devgent status` reads "
                       "the working tree." % settings.artifact_root)
         return 1 if report.failed else 0
-    if args.cmd in ("start", "new"):
+    if args.cmd == "investigate":
+        if args.list:
+            logs.list_all(root)
+        else:
+            logs.start(root, args.id, args.title)
+    elif args.cmd == "logs":
+        _logs(root, args)
+    elif args.cmd in ("start", "new"):
         flow.start(root, args.ticket, args.tier, here=args.here, path=args.path)
     elif args.cmd == "slice":
         if args.message and args.action != "review":
@@ -195,7 +254,7 @@ def main(argv=None):
 def run():
     try:
         return main()
-    except (flow.FlowError, install.InstallError, config.ConfigError, tk.GitError) as exc:
+    except (flow.FlowError, install.InstallError, config.ConfigError, tk.GitError, logs.LogError) as exc:
         print("error: %s" % exc, file=sys.stderr)
         return 1
 

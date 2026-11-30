@@ -28,10 +28,12 @@ KIT_OWNED = (
     ".github/agents/architect.agent.md",
     ".github/agents/implementer.agent.md",
     ".github/agents/reviewer.agent.md",
+    ".github/agents/investigator.agent.md",
     ".github/skills/spring-rest-api-design",
     ".github/skills/spring-boot-testing",
     ".github/skills/secure-api-review",
     ".github/skills/minimal-change",
+    ".github/skills/log-investigation",
     ".github/workflows/agent-gates.yml",
     "docs/agent-work/_templates",
 )

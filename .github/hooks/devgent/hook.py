@@ -59,15 +59,20 @@ _MESSAGE = re.compile(r"(\s-[a-zA-Z]*m|\s--message)(\s+|=)('[^']*'|\"[^\"$`]*\")
 # words an agent may not put into log.md: those entries belong to a human
 HUMAN_ONLY_LOG = re.compile(r"override|accepted", flags=re.I)
 ROLE_RULES = (
-    # (role name, predicate(path, ticket_file) -> allowed, description). A role matches when the
-    # name stands alone in the agent's name: `reviewer` and `acme:reviewer` are the reviewer,
-    # `security-reviewer` is a different agent and gets no rule from here.
-    ("scout", lambda p, f: False, "the scout writes nothing"),
-    ("explore", lambda p, f: False, "the scout writes nothing"),
-    ("architect", lambda p, f: f is not None, "the architect writes only the ticket's artifact folder"),
-    ("reviewer", lambda p, f: f == "review.md", "the reviewer writes only review.md"),
-    ("implementer", lambda p, f: f not in ("plan.md", "review.md"), "the implementer may not change plan.md or review.md"),
+    # (role name, predicate(path, ticket_file, settings) -> allowed, description). A role matches
+    # when the name stands alone in the agent's name: `reviewer` and `acme:reviewer` are the
+    # reviewer, `security-reviewer` is a different agent and gets no rule from here.
+    ("scout", lambda p, f, s: False, "the scout writes nothing"),
+    ("explore", lambda p, f, s: False, "the scout writes nothing"),
+    ("architect", lambda p, f, s: f is not None, "the architect writes only the ticket's artifact folder"),
+    ("reviewer", lambda p, f, s: f == "review.md", "the reviewer writes only review.md"),
+    ("implementer", lambda p, f, s: f not in ("plan.md", "review.md"),
+     "the implementer may not change plan.md or review.md"),
+    ("investigator", lambda p, f, s: s.investigation_of(p) is not None and not s.is_raw_log(p),
+     "the investigator writes only in investigation folders, and never into raw/"),
 )
+RAW_LOGS = ("raw logs are not redacted: read them through `./devgent logs digest|show|grep|trace`, "
+            "which redact what they print")
 
 
 def _is_role(agent, name):
@@ -138,7 +143,28 @@ def _protected_branches(root):
     return names
 
 
-def check_shell(command, settings, root=None):
+_DEVGENT_LOGS = re.compile(r"\s*(\S*[\\/])?devgent(\.cmd)?\s+(logs|investigate)\b[^;&|`$<>\n]*")
+
+
+def _raw_logs_shell(command, settings, root, cwd):
+    """True if a shell command could read an investigation's raw logs. A guard rail: it stops
+    the plain ways (naming the folder, running inside it, `raw/` paths), not a determined script."""
+    if _DEVGENT_LOGS.fullmatch(command):
+        return False
+    folder = settings.investigation_dir
+    if root and cwd:
+        here = os.path.realpath(cwd)
+        top = os.path.realpath(os.path.join(root, folder))
+        if here == top or here.startswith(top + os.sep):
+            return True
+    mention = r"(^|[\s\"'=/\\])%s([\\/\s\"';|&)]|$)" % re.escape(folder).replace("/", r"[\\/]")
+    if re.search(mention, command):
+        return True
+    return bool(re.search(r"(^|[\s\"'=/\\*])raw[\\/]", command)
+                and (root is None or os.path.isdir(os.path.join(root, folder))))
+
+
+def check_shell(command, settings, root=None, cwd=None):
     command = _MESSAGE.sub(" ", command)
     for label, pattern in DANGEROUS:
         if re.search(pattern, command):
@@ -151,6 +177,8 @@ def check_shell(command, settings, root=None):
             raise Deny("dangerous-action", "blocked: pushing to the default branch is a human-only action")
     if _secret(command):
         raise Deny("dangerous-action", "blocked: the command touches a credential file")
+    if _raw_logs_shell(command, settings, root, cwd):
+        raise Deny("raw-logs", "blocked: " + RAW_LOGS)
     for host in settings.production_hosts:
         if host and host in command:
             raise Deny("dangerous-action", "blocked: %s is a production endpoint" % host)
@@ -174,8 +202,10 @@ def check_write(root, settings, rel, raw, role, approval=tk.plan_approval, waive
     ticket_file = rel.rsplit("/", 1)[-1] if owner else None
 
     for name, allowed, text in ROLE_RULES:
-        if role and _is_role(role, name) and not allowed(rel, ticket_file):
+        if role and _is_role(role, name) and not allowed(rel, ticket_file, settings):
             deny("role", "%s (tried to write %s)" % (text, rel))
+    if settings.investigation_of(rel):
+        return  # an investigation is not a ticket: no plan, no slices, never committed
 
     if owner:
         if ticket_file == "log.md" and HUMAN_ONLY_LOG.search(raw or ""):
@@ -278,13 +308,18 @@ def pre_tool_use(payload):
     paths = []
     try:
         if any(word in tool for word in SHELL_WORDS):
-            check_shell(str(args.get("command") or args.get("input") or raw), settings, root)
+            check_shell(str(args.get("command") or args.get("input") or raw), settings, root, cwd)
         elif tool not in WRITE_TOOLS or (tool == "str_replace_editor" and args.get("command") == "view"):
             # every other tool (view, grep, glob, ...): no credential files as targets
             targets = [args.get(k) for k in PATH_KEYS + ("paths", "glob")]
             flat = [t for v in targets for t in (v if isinstance(v, list) else [v]) if isinstance(t, str)]
             if any(_secret("/" + t) for t in flat):
                 raise Deny("dangerous-action", "blocked: reading a credential file")
+            rels = [_relative(root, cwd, t) for t in flat]
+            # a search tool pointed at an investigation folder (or the folder of all of them) reaches raw/
+            search = tool not in ("view", "read", "str_replace_editor")
+            if any(r and (settings.is_raw_log(r) or search and settings.holds_raw_logs(r)) for r in rels):
+                raise Deny("raw-logs", "blocked: " + RAW_LOGS)
         else:
             paths = write_paths(args, raw)
             if not paths:

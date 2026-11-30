@@ -28,13 +28,17 @@ the change touches, and only a human goes below it.
 
 ## 2. Who does what
 
-Two humans and four agents take part. The driver runs the CLI and hands work to the agents; the
+Two humans and four agents take part in a ticket. The driver runs the CLI and hands work to the agents; the
 approver is a second person. Follow the numbers.
 
 ![Swimlanes for the driver, the approver, the agents and the ticket folder across the five steps](diagrams/who-does-what.svg)
 
 Each agent can write in one place only: the scout nowhere, the architect in the ticket folder, the
 implementer in the active slice's paths, the reviewer in `review.md`.
+
+A fifth agent, the investigator, works outside tickets: it finds the cause of a reported issue
+from logs and code, writes only in its investigation folder and changes no code
+([example 10](examples.md#10-investigating-a-reported-issue)).
 
 ## 3. What enforces it
 

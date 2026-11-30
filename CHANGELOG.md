@@ -10,6 +10,28 @@ update never requires one unless this file says so.
 Settings: none required. `review.max_fix_rounds` is now enforced (it was guidance), and a plan
 already in flight must name every requirement on a slice's `Covers` line to pass `structure`.
 
+### Investigations
+
+- New: investigate a reported issue from logs without a code change. `./devgent investigate <id>`
+  makes a local folder (kept out of git) for the logs, the queries and the report. The
+  `investigator` agent and the `log-investigation` skill narrow down which logs to pull, write the
+  Dynatrace queries, read the digest, map stack traces to code and draft a bug or a note. No bug
+  number yet? `--title "<what was reported>"` names it `inv-<date>-<title words>`;
+  `./devgent investigate --list` shows them all with status and bug number.
+- `./devgent logs digest|show|grep|trace` read Dynatrace JSON or CSV downloads, JSON lines and
+  plain-text logs (also in `.gz` or `.zip`) and print a redacted summary with a reference to every
+  record. Exports that look cut off (exactly 1,000 rows) are flagged; a `raw/baseline/` export
+  marks which errors are new.
+- `./devgent doctor` has an "Investigations (optional)" section that notes unset settings
+  (correlation id, application packages, log time zone) without warning.
+- The investigator's tool list names `dynatrace/*`: configure the Dynatrace MCP server under the
+  name `dynatrace` and set `investigation.source: dynatrace-mcp` to let it run queries itself.
+- The hook blocks agents from reading an investigation's `raw/` folder, and lets the investigator
+  write only in its investigation folder.
+- Settings: an optional `investigation` section (folder, log source, time zone for logs whose
+  timestamps carry none, correlation id, application packages, extra redaction patterns). `copilot-instructions.md` has a new `## Observability`
+  section; that file is yours, so copy it in if you want it.
+
 ### Flow
 
 - An accepted slice can be reopened for a fix round: `./devgent slice start S-01 --reopen "F-01"`.

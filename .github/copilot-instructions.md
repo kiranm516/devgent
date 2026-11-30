@@ -37,6 +37,16 @@ paste the whole log.
 - JUnit 5 and AssertJ. Levels and rules: the `spring-boot-testing` skill.
 - Tests ship in the same commit as the code they prove.
 
+## Observability
+
+How to follow one request through the logs (the investigator reads this; the field and pattern
+themselves go in `investigation.correlation` in `.github/devgent.yml`):
+
+- Correlation id: TODO (name; created by which service; one per request or per user action).
+- Carried in: TODO (HTTP header, message header on queues).
+- Lost at: TODO (e.g. batch jobs, third-party callbacks), or "nowhere known".
+- Environments in Dynatrace: TODO (e.g. UAT = namespace `orders-uat`).
+
 ## Commits
 
 - One commit per slice, with the trailer `Slice: S-nn`.

@@ -17,6 +17,8 @@ stop and report it; never look for a way around it.
    stops: the driver creates the folder with `./devgent start <ticket-id> --tier T0|T1|T2`,
    which gives the ticket its own git worktree on a branch named after it. Work only inside
    that worktree; another ticket's worktree is another repository to you.
+   The investigator is the exception: an investigation of a reported issue needs no ticket and
+   works only in `.investigations/<id>/`.
 
 ## Rules
 

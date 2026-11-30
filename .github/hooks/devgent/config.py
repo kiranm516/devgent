@@ -4,6 +4,7 @@ Standard library only: hooks run on developer machines where PyYAML may be
 missing, so `.github/devgent.yml` is read with a small parser that
 accepts the subset of YAML the settings file uses and rejects anything else.
 """
+import datetime
 import os
 import re
 
@@ -17,13 +18,17 @@ DEFAULTS = {
     "artifact_root": "docs/agent-work",
     "slice": {"max_production_lines": 100, "production_paths": ["**/src/main/**"]},
     "review": {"max_plan_objections": 5, "max_fix_rounds": 2},
+    "investigation": {"dir": ".investigations", "source": "manual"},
 }
+LOG_SOURCES = ("manual", "dynatrace-mcp")
+CORRELATION_KEYS = ("name", "field", "pattern", "header", "example")
 # Every key the kit reads; None means the value is not a map with fixed keys.
 KNOWN = {
     "version": None, "artifact_root": None, "production_hosts": None, "tier_rules": None, "wip": None,
     "worktrees": ("dir",),
     "slice": ("max_production_lines", "production_paths"),
     "review": ("max_plan_objections", "max_fix_rounds"),
+    "investigation": ("dir", "source", "timezone", "correlation", "app_packages", "redact"),
 }
 
 
@@ -236,6 +241,13 @@ class Settings:
                 raise TypeError("worktrees")
             # where `devgent start` puts a ticket's checkout; None means next to the main checkout
             self.worktrees_dir = str(worktrees.get("dir") or "").strip() or None
+            inv = data["investigation"]
+            self.investigation_dir = str(inv["dir"]).strip()
+            self.log_source = inv["source"]
+            self.correlation = dict(inv.get("correlation") or {})
+            self.app_packages = inv.get("app_packages") or []
+            self.redact = inv.get("redact") or []
+            self.log_timezone = str(inv.get("timezone") or "UTC").strip()
         except KeyError as exc:
             raise ConfigError("invalid %s: the required key `%s` is missing" % (SETTINGS_PATH, exc.args[0]))
         except (TypeError, ValueError) as exc:
@@ -250,6 +262,62 @@ class Settings:
                 raise ConfigError("unknown 'when' in tier rule %s" % rule["name"])
             if rule.get("new_files_only") not in (None, True, False):
                 raise ConfigError("new_files_only in tier rule %s must be true or false" % rule["name"])
+
+        self._check_investigation()
+
+    def _check_investigation(self):
+        self.investigation_dir = self.investigation_dir.rstrip("/")
+        parts = self.investigation_dir.split("/")
+        if os.path.isabs(self.investigation_dir) or any(p in ("", ".", "..") for p in parts) or parts[0] == ".git":
+            raise ConfigError("investigation.dir must be a folder inside the repository, e.g. .investigations")
+        m = re.fullmatch(r"(?:UTC)?([+-])(\d{2}):?(\d{2})", self.log_timezone)
+        if self.log_timezone in ("UTC", "Z"):
+            self.log_offset = None
+        elif m:
+            sign = 1 if m.group(1) == "+" else -1
+            self.log_offset = sign * datetime.timedelta(hours=int(m.group(2)), minutes=int(m.group(3)))
+        else:
+            raise ConfigError("investigation.timezone must be UTC or an offset such as +05:30")
+        if self.ticket_of(self.investigation_dir + "/x/y") or self.investigation_dir == self.artifact_root:
+            raise ConfigError("investigation.dir must not be inside %s" % self.artifact_root)
+        if self.log_source not in LOG_SOURCES:
+            raise ConfigError("investigation.source must be one of %s" % ", ".join(LOG_SOURCES))
+        unknown = [k for k in self.correlation if k not in CORRELATION_KEYS]
+        if unknown:
+            raise ConfigError("unknown key in investigation.correlation: %s" % ", ".join(unknown))
+        _strings("investigation.app_packages", self.app_packages)
+        _strings("investigation.redact", self.redact)
+        for pattern in self.redact + [self.correlation.get("pattern") or ""]:
+            try:
+                rx = re.compile(pattern)
+            except re.error as exc:
+                raise ConfigError("invalid regular expression %r in investigation: %s" % (pattern, exc))
+            if rx.groups > 1 and pattern == self.correlation.get("pattern"):
+                raise ConfigError("investigation.correlation.pattern may have at most one group (the id)")
+
+    def investigation_of(self, path):
+        """Investigation id if `path` is inside an investigation folder, else None."""
+        prefix = self.investigation_dir + "/"
+        if not path.startswith(prefix):
+            return None
+        parts = path[len(prefix):].split("/")
+        return parts[0] if len(parts) >= 2 and parts[0] else None
+
+    def is_raw_log(self, path):
+        """True for files under an investigation's raw/ folder: logs as downloaded, not redacted."""
+        if not self.investigation_of(path):
+            return False
+        parts = path[len(self.investigation_dir) + 1:].split("/")
+        return len(parts) >= 2 and parts[1] == "raw"
+
+    def holds_raw_logs(self, path):
+        """True for the investigations folder itself or one investigation's folder: a search
+        there reaches raw/."""
+        path = path.rstrip("/")
+        if path == self.investigation_dir or "*" in path and matches(self.investigation_dir, [path]):
+            return True
+        inside = self.investigation_of(path + "/x")
+        return inside is not None and path.count("/") == self.investigation_dir.count("/") + 1
 
     def is_production(self, path):
         return matches(path, self.production_paths)
