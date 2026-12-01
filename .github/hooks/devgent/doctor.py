@@ -9,6 +9,11 @@ from . import config, install, onboard, ticket as tk
 
 OK, WARN, FAIL, INFO = "ok", "warn", "FAIL", "info"
 REQUIRED_CHECK = "gates"  # the job id in .github/workflows/agent-gates.yml
+GATES_WORKFLOW = "agent-gates.yml"
+# Settings that stop an approval from covering commits pushed after it. Any one is enough.
+CLASSIC_FRESH_APPROVAL = ("dismiss_stale_reviews", "require_last_push_approval")
+RULESET_FRESH_APPROVAL = ("dismiss_stale_reviews_on_push", "require_last_push_approval",
+                          "require_extra_approval_for_unattributed_changes")
 
 
 class Doctor:
@@ -206,13 +211,18 @@ class Doctor:
 
     def github(self):
         self.section = "GitHub"
-        code, out, err = self._run(["gh", "repo", "view", "--json", "nameWithOwner,defaultBranchRef"])
+        code, out, err = self._run(["gh", "repo", "view", "--json", "nameWithOwner,defaultBranchRef,viewerPermission"])
         if code != 0:
             self.add(WARN, "this repository has no GitHub remote gh can see; branch protection not checked",
                      "push the repository to GitHub")
             return
         info = json.loads(out)
         repo, branch = info["nameWithOwner"], (info.get("defaultBranchRef") or {}).get("name") or "main"
+        # Only repository admins can change branch protection. A gap someone else must close
+        # is a warning for everyone else, so doctor's exit code stays about what they can fix.
+        admin = info.get("viewerPermission") == "ADMIN"
+        self.gap = FAIL if admin else WARN
+        self.ask = "" if admin else " (a repository admin has to do this)"
         found = self._protection(repo, branch)
         if found is None:
             return
@@ -220,22 +230,34 @@ class Doctor:
         where = "repository Settings > Branches (or Rules)"
         checks = (
             (found["reviews"] >= 1, "requires a pull request with an approving review",
+             "code can reach `%s` without a review" % branch,
              "require a pull request with at least 1 approval"),
-            (found["dismiss_stale"], "dismisses stale approvals on new commits",
-             "turn on 'Dismiss stale pull request approvals when new commits are pushed'"),
+            (found["dismiss_stale"], "makes new commits need a fresh approval",
+             "commits pushed after an approval merge unreviewed",
+             "turn on 'Dismiss stale pull request approvals when new commits are pushed' "
+             "(or 'Require approval of the most recent reviewable push')"),
             (REQUIRED_CHECK in found["checks"], "requires the `%s` status check" % REQUIRED_CHECK,
-             "add `%s` to the required status checks (it appears after the workflow has run once)" % REQUIRED_CHECK),
-            (found["no_force_push"], "blocks force pushes", "block force pushes"),
+             "a pull request can merge with failing gates",
+             "add `%s` to the required status checks (it appears after the workflow has run once); "
+             "an org 'Require workflows to pass' rule does not count unless it lists "
+             ".github/workflows/agent-gates.yml" % REQUIRED_CHECK),
+            (found["no_force_push"], "blocks force pushes", "history on `%s` can be rewritten" % branch,
+             "block force pushes"),
         )
-        for passed, text, fix in checks:
+        for passed, text, consequence, fix in checks:
             if passed:
                 self.add(OK, "%s %s" % (label, text))
             else:
-                self.add(FAIL, "%s does not: %s" % (label, text), "%s: %s" % (where, fix))
+                self.add(self.gap, "%s does not: %s (%s)" % (label, text, consequence),
+                         "%s: %s%s" % (where, fix, self.ask))
+        if not admin and found["classic_hidden"]:
+            self.add(INFO, "classic branch protection is visible only to admins; this reads rulesets only, "
+                     "so a setting made there is missed", "ask a repository admin to run `./devgent doctor`")
 
     def _protection(self, repo, branch):
         """Merged view of classic branch protection and rulesets."""
-        found = {"reviews": 0, "dismiss_stale": False, "checks": set(), "no_force_push": False}
+        found = {"reviews": 0, "dismiss_stale": False, "checks": set(), "no_force_push": False,
+                 "classic_hidden": False}
         seen = False
         code, out, err = self._run(["gh", "api", "repos/%s/branches/%s/protection" % (repo, branch)])
         if code == 0:
@@ -243,12 +265,13 @@ class Doctor:
             data = json.loads(out)
             reviews = data.get("required_pull_request_reviews") or {}
             found["reviews"] = reviews.get("required_approving_review_count") or 0
-            found["dismiss_stale"] = bool(reviews.get("dismiss_stale_reviews"))
+            found["dismiss_stale"] = any(reviews.get(k) for k in CLASSIC_FRESH_APPROVAL)
             status = data.get("required_status_checks") or {}
             found["checks"] |= set(status.get("contexts") or [])
             found["checks"] |= {c.get("context") for c in status.get("checks") or []}
             found["no_force_push"] = not (data.get("allow_force_pushes") or {}).get("enabled", False)
         classic_unreadable = code != 0 and "Branch not protected" not in err + out
+        found["classic_hidden"] = classic_unreadable
         code, out, _ = self._run(["gh", "api", "repos/%s/rules/branches/%s" % (repo, branch)])
         if code == 0:
             for rule in json.loads(out):
@@ -256,9 +279,13 @@ class Doctor:
                 params = rule.get("parameters") or {}
                 if rule.get("type") == "pull_request":
                     found["reviews"] = max(found["reviews"], params.get("required_approving_review_count") or 0)
-                    found["dismiss_stale"] |= bool(params.get("dismiss_stale_reviews_on_push"))
+                    found["dismiss_stale"] |= any(params.get(k) for k in RULESET_FRESH_APPROVAL)
                 elif rule.get("type") == "required_status_checks":
                     found["checks"] |= {c.get("context") for c in params.get("required_status_checks") or []}
+                elif rule.get("type") == "workflows":
+                    if any((w.get("path") or "").endswith("/" + GATES_WORKFLOW)
+                           for w in params.get("workflows") or []):
+                        found["checks"].add(REQUIRED_CHECK)
                 elif rule.get("type") == "non_fast_forward":
                     found["no_force_push"] = True
         if not seen and classic_unreadable:
@@ -268,17 +295,19 @@ class Doctor:
             summary = json.loads(out) if code == 0 else {}
             if summary.get("protected"):
                 required = ((summary.get("protection") or {}).get("required_status_checks") or {}).get("contexts") or []
-                level = OK if REQUIRED_CHECK in required else FAIL
-                self.add(level, "default branch `%s` is protected; `%s` check %s"
-                         % (branch, REQUIRED_CHECK, "is required" if level == OK else "is not required"),
-                         "add `%s` to the required status checks" % REQUIRED_CHECK)
+                if REQUIRED_CHECK in required:
+                    self.add(OK, "default branch `%s` is protected; `%s` check is required" % (branch, REQUIRED_CHECK))
+                else:
+                    self.add(self.gap, "default branch `%s` is protected; `%s` check is not required "
+                             "(a pull request can merge with failing gates)" % (branch, REQUIRED_CHECK),
+                             "add `%s` to the required status checks%s" % (REQUIRED_CHECK, self.ask))
                 self.add(WARN, "cannot read the review and force-push rules for `%s` (needs admin access)" % branch,
                          "ask a repository admin to run `./devgent doctor`")
                 return None
         if not seen:
-            self.add(FAIL, "default branch `%s` is not protected: CI and reviews are not enforced" % branch,
+            self.add(self.gap, "default branch `%s` is not protected: CI and reviews are not enforced" % branch,
                      "protect it in repository Settings > Branches: require a pull request with 1 approval, "
-                     "dismiss stale approvals, require the `%s` check, block force pushes" % REQUIRED_CHECK)
+                     "dismiss stale approvals, require the `%s` check, block force pushes%s" % (REQUIRED_CHECK, self.ask))
             return None
         return found
 

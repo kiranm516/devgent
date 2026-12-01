@@ -92,6 +92,14 @@ already in flight must name every requirement on a slice's `Covers` line to pass
   kit does not read, a `version` it does not know, and an `artifact_root` other than
   `docs/agent-work`, which is not supported.
 - `./devgent update --ref <tag or branch>` pins the kit; `doctor` reports the pin.
+- `doctor`'s approval check now passes when any setting makes new commits need a fresh approval:
+  dismiss stale approvals, require approval of the last push, or the ruleset's extra approval for
+  unattributed changes. A required-workflows rule that lists `agent-gates.yml` counts as
+  requiring `gates`; one that lists only other workflows does not, and the fix hint says so.
+- `doctor`'s branch protection gaps are failures only for a repository admin. For anyone else
+  they are warnings, since only an admin can change them; each says what the gap allows (for
+  example, a pull request can merge with failing gates). Without admin access doctor also notes
+  that classic branch protection is hidden and only rulesets were read.
 
 ### Prompts and templates
 

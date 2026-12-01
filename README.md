@@ -43,7 +43,7 @@ Typically it is:
 2. **Path rules**: adjust `tier_rules` and `slice.production_paths` in `.github/devgent.yml` to the repository's layout. Set `worktrees.dir` there if ticket worktrees should live somewhere other than next to the checkout.
 3. **Owners**: replace the placeholders in `.github/CODEOWNERS` and uncomment the rules.
 4. **Merge**: commit, open a pull request and merge it. The `gates` check fails on this first PR because it carries no ticket folder, so merge it before step 5.
-5. **Branch protection** on the default branch (repository admin): require a pull request with one approving review, dismiss stale approvals on new commits, require the `gates` status check, block force pushes.
+5. **Branch protection** on the default branch (repository admin): require a pull request with one approving review, dismiss stale approvals on new commits (or an equivalent: require approval of the last push, or a ruleset's extra approval for unattributed changes), require the `gates` status check, block force pushes. An org rule that requires other workflows to pass does not stand in for `gates`.
 6. **Investigations** (optional, for diagnosing reported issues from logs): in `.github/devgent.yml` set `investigation.correlation` (how your request id appears in the logs), `investigation.app_packages` (your base package) and, if your plain-text logs carry no zone, `investigation.timezone`. Fill the `## Observability` section of `.github/copilot-instructions.md`. `doctor` lists what is still unset under "Investigations (optional)". Nothing to do on GitHub. See [Investigating a reported issue](#investigating-a-reported-issue).
 
 The installer never destroys what is already there. An existing `AGENTS.md` or `CODEOWNERS` (in any of GitHub's three locations) is kept, and it tells you what to merge in. If one of the kit's own paths already holds a different file, it stops and lists the files; `--force` lets the kit replace them.
@@ -142,10 +142,10 @@ It checks, and gives a fix for each problem:
 | Investigations (optional) | correlation id, application packages and log time zone are set; the conventions have an `## Observability` section. Notes only, never a warning |
 | Local hook | runs the registered hook with a test force push and expects it to be blocked |
 | Developer machine | Python version, Copilot CLI, `gh` installed and logged in |
-| GitHub | default branch requires a PR with an approval, dismisses stale approvals, requires `gates`, blocks force pushes |
+| GitHub | default branch requires a PR with an approval, makes new commits need a fresh approval (dismiss stale approvals, require approval of the last push, or the ruleset's extra approval for unattributed changes), requires `gates` (as a status check, or through a required-workflows rule that lists `agent-gates.yml`), blocks force pushes |
 | Current ticket | this checkout's ticket folder is well formed |
 
-It exits non-zero when there is a problem, so it can run in a setup script. `--offline` skips the checks that need the network.
+It exits non-zero when there is a problem, so it can run in a setup script. Branch protection gaps fail only for a repository admin, who can fix them; for anyone else they are warnings that say what the gap allows and that an admin has to close it. `--offline` skips the checks that need the network.
 
 ## What is shared and what is yours
 

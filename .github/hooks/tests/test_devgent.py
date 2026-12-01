@@ -1465,5 +1465,76 @@ class InstallTest(unittest.TestCase):
         self.assertFalse(any("__pycache__" in d for d, _, _ in os.walk(self.target)))
 
 
+class DoctorGitHubTest(unittest.TestCase):
+    """The GitHub section, with `gh` answers stubbed."""
+
+    def check(self, classic=None, rules=(), permission="ADMIN"):
+        repo = {"nameWithOwner": "acme/svc", "defaultBranchRef": {"name": "main"}, "viewerPermission": permission}
+        if classic is not None:
+            protection = (0, json.dumps(classic), "")
+        elif permission == "ADMIN":
+            protection = (1, "", "gh: Branch not protected (HTTP 404)")
+        else:
+            protection = (1, "", "gh: Not Found (HTTP 404)")
+        replies = {"repo": (0, json.dumps(repo), ""), "protection": protection,
+                   "rules": (0, json.dumps(list(rules)), "")}
+        d = doctor.Doctor(".", offline=False)
+        d._run = lambda argv, **kw: replies["repo" if argv[1] == "repo"
+                                            else "rules" if "/rules/" in argv[-1] else "protection"]
+        d.github()
+        return {m: (lvl, fix) for _, lvl, m, fix in d.results}
+
+    @staticmethod
+    def pull_request(**params):
+        base = {"dismiss_stale_reviews_on_push": False, "require_last_push_approval": False,
+                "required_approving_review_count": 1}
+        base.update(params)
+        return {"type": "pull_request", "parameters": base}
+
+    WORK_REPO_RULES = [
+        {"type": "non_fast_forward", "parameters": {}},
+        {"type": "workflows", "parameters": {"workflows": [
+            {"path": ".github/workflows/pr-compliance.yml", "ref": "refs/tags/v1", "repository_id": 1}]}},
+    ]
+    NO_GATES = "default branch `main` does not: requires the `gates` status check " \
+               "(a pull request can merge with failing gates)"
+
+    def test_extra_approval_for_unattributed_changes_counts_as_fresh_approval(self):
+        found = self.check(rules=[self.pull_request(require_extra_approval_for_unattributed_changes=True)]
+                           + self.WORK_REPO_RULES)
+        self.assertEqual(found["default branch `main` makes new commits need a fresh approval"][0], doctor.OK)
+        self.assertEqual(found["default branch `main` blocks force pushes"][0], doctor.OK)
+        self.assertEqual(found[self.NO_GATES][0], doctor.FAIL)
+
+    def test_gaps_only_an_admin_can_close_are_warnings_for_everyone_else(self):
+        found = self.check(rules=[self.pull_request()] + self.WORK_REPO_RULES, permission="WRITE")
+        level, fix = found[self.NO_GATES]
+        self.assertEqual(level, doctor.WARN)
+        self.assertIn("a repository admin has to do this", fix)
+        self.assertEqual(found["default branch `main` does not: makes new commits need a fresh approval "
+                               "(commits pushed after an approval merge unreviewed)"][0], doctor.WARN)
+        self.assertTrue(any(m.startswith("classic branch protection is visible only to admins") for m in found))
+        self.assertNotIn(doctor.FAIL, [lvl for lvl, _ in found.values()])
+
+    def test_unprotected_branch_fails_for_an_admin(self):
+        found = self.check()
+        self.assertEqual(found["default branch `main` is not protected: CI and reviews are not enforced"][0],
+                         doctor.FAIL)
+
+    def test_last_push_approval_counts_in_classic_protection(self):
+        found = self.check(classic={
+            "required_pull_request_reviews": {"required_approving_review_count": 1,
+                                              "require_last_push_approval": True},
+            "required_status_checks": {"contexts": ["gates"]},
+        })
+        self.assertEqual(found["default branch `main` makes new commits need a fresh approval"][0], doctor.OK)
+        self.assertEqual(found["default branch `main` requires the `gates` status check"][0], doctor.OK)
+
+    def test_required_workflows_rule_listing_agent_gates_counts(self):
+        found = self.check(rules=[self.pull_request(dismiss_stale_reviews_on_push=True),
+                                  {"type": "workflows", "parameters": {"workflows": [
+                                      {"path": ".github/workflows/agent-gates.yml", "ref": "refs/heads/main"}]}}])
+        self.assertEqual(found["default branch `main` requires the `gates` status check"][0], doctor.OK)
+
 if __name__ == "__main__":
     unittest.main()
