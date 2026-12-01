@@ -90,6 +90,14 @@ It writes only the setup files (the hook enforces it): the conventions file,
 the diff, run `./devgent onboard --done` to close onboarding, commit, and delete
 `.devgent-backup/` once that is merged; git history keeps the original.
 `./devgent onboard --report` prints the comparison without opening anything.
+[Use case 11](docs/examples.md#11-onboarding-a-repository-that-has-its-own-conventions) walks
+through it with a team's own file.
+
+| Command | What it does |
+| --- | --- |
+| `./devgent onboard` | Backs up a team-written conventions file to `.devgent-backup/`, prints what it lacks against the kit's template and its size by section, and opens onboarding for 24 hours. Person only |
+| `./devgent onboard --report` | The same comparison, without backing up or opening anything. The onboarder runs this |
+| `./devgent onboard --done` | Closes onboarding: the setup files need a ticket again. Person only |
 
 The first onboarding goes in the install pull request. Run it again after an update that adds
 template sections; it fills only the new ones. Like an update, that later pull request changes
@@ -184,7 +192,7 @@ linters, and one-line conventions go in `.github/copilot-instructions.md`.
 
 Everything goes through `./devgent` (`devgent` on Windows). When in doubt, run `./devgent status`:
 it shows where the ticket stands and the next command to run. [docs/examples.md](docs/examples.md)
-walks through nine use cases with a complete sample plan.
+walks through eleven use cases with a complete sample plan.
 
 Two humans and four agents take part in a ticket. The **driver** runs Copilot CLI and hands work to the agents
 by naming one in the prompt ("Use the scout agent to triage ABC-123"). The **approver** is a second
@@ -345,14 +353,14 @@ investigation.
 
 | Rule | Local hook | CI |
 | --- | --- | --- |
-| Source edits need a ticket | `ticket` | `ticket`: the PR adds exactly one ticket folder with its `plan.md`; an old ticket's folder cannot be reused |
+| Source edits need a ticket (setup files are exempt while a person has onboarding open) | `ticket` | `ticket`: the PR adds exactly one ticket folder with its `plan.md`; an old ticket's folder cannot be reused |
 | No source edits before plan approval (T1, T2) | `plan-approval`: asks GitHub for an approving review on a commit whose `plan.md` matches the current one | Branch protection |
 | Tier floor from path rules; a tier is never lowered without a human override | `tier-floor`, per file written | `tier-floor`, on the final diff, including deleted files |
 | Writes stay inside the one active slice | `slice-paths` | `slice-paths`, per commit, from the `Slice:` trailer |
 | Slice size cap | | `slice-size`: net changed production lines per slice, across its commits |
 | Decisions carry options and a recommendation and are answered, objections dispositioned, plan complete, every requirement in a scenario, a test and a slice | | `structure` |
 | The diff was reviewed, the code has not changed since, and no finding is left standing (T1, T2) | | `review`: `review.md` names the reviewed commit and carries a review brief; in the latest round no blocker or major finding is unfixed and no `decide` finding undecided; no more than `review.max_fix_rounds` fix rounds. Checked once the PR is no longer a draft or the state is `IN_REVIEW`; skipped before that. |
-| Force push, push to the default branch, merge, approve, deploy, publish, production hosts, credential files | `dangerous-action` | Branch protection |
+| Force push, push to the default branch, merge, approve, deploy, publish, production hosts (the committed ones count even if removed locally), credential files, opening onboarding | `dangerous-action` | Branch protection |
 | Role limits per agent | `role`, when the CLI reports the agent | |
 | Audit trail | `.git/devgent/audit.jsonl`: ticket, plan version, role, tool, changed files; never prompts, commands or file content | |
 
@@ -378,6 +386,7 @@ Only a human sets an override. Each names one gate and a reason, and is reviewed
 - **Per-agent models.** The agent files leave `model` as a comment; whether the CLI honours it for subagents is unconfirmed.
 - **Not machine-checked:** one plan awaiting approval per driver, that the tests a plan names exist in the diff, and breaking API changes (pass `--breaking-api-change` to `devgent check` in the workflow file, from your own detector).
 - **Investigations.** Redaction is by pattern: it misses names, addresses and anything it has no pattern for. The hook keeps agents out of `raw/` by the direct routes only; a repository-wide search may still reach it if the search tool ignores `.git/info/exclude`. Each export is read into memory (300 MB cap per file). The DQL templates follow Dynatrace's documentation but field names vary by tenant. MCP mode is untested.
+- **Onboarding.** The onboarder's own write limit relies on the CLI reporting its name, so it holds when the onboarder runs as a subagent; the onboarding window does not rely on it. While the window is open, any agent session may write the setup files, so keep it short and close it with `--done`. The onboarder's questions and split proposal are prompts, not checks: review the diff. Untested on a real team repository.
 - **Not built:** dynamic workflows, telemetry export, metrics reporting, calibration exercises.
 
 ## Working on the kit

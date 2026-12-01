@@ -14,6 +14,7 @@ which command moves the ticket on. The service, ticket ids and class names are m
 - [8. Picking a ticket up again](#8-picking-a-ticket-up-again)
 - [9. Two tickets at once](#9-two-tickets-at-once)
 - [10. Investigating a reported issue](#10-investigating-a-reported-issue)
+- [11. Onboarding a repository that has its own conventions](#11-onboarding-a-repository-that-has-its-own-conventions)
 - [When a gate says no](#when-a-gate-says-no)
 
 ## The people and the agents
@@ -505,6 +506,88 @@ summary for the previous day, saved under `raw/baseline/`. The digest marks E02 
 there is no ticket and no pull request. Had the code been at fault, the report would be the
 evidence for a normal ticket's triage.
 
+## 11. Onboarding a repository that has its own conventions
+
+The `orders` team already had a 9,000-character `.github/copilot-instructions.md` before
+installing the kit. Install kept it as it was, so it lacks the kit's sections, and doctor says:
+
+```
+warn  .github/copilot-instructions.md has no `## Commands`, `## Commits` section: ...
+info  .github/copilot-instructions.md is 9214 characters, sent with every Copilot request; ...
+```
+
+**Open onboarding (driver).** On the install branch:
+
+```bash
+./devgent onboard
+# Conventions: .github/copilot-instructions.md
+#   written by your team; backed up to .devgent-backup/copilot-instructions-20261201-101500.md
+#   missing sections the kit's agents rely on: Commands, Commits
+#   template sections it does not have: Error handling, Observability
+#   size: 9214 characters, 196 lines (over 4000: worth splitting; largest sections below)
+#       4310  Testing
+#       2650  Release process
+#       1120  Architecture
+#        ...
+# Onboarding is open for 24 hours, or until `./devgent onboard --done`: ...
+```
+
+Then in Copilot CLI:
+
+```
+Use the onboarder agent to onboard this repository
+```
+
+**First run: propose (onboarder).** It reads the team's file, the build, `application*.yml`,
+`logback-spring.xml`, the `@RestControllerAdvice`, a sample of tests, the CI workflow and recent
+commit subjects. It writes `.devgent-backup/proposal.md`, shows it, and stops. In short:
+
+```markdown
+## Found
+| Value | Evidence |
+| --- | --- |
+| Java 21, Spring Boot 3.3 | build.gradle:4, gradle/libs.versions.toml:2 |
+| Verification: ./gradlew check | .github/workflows/ci.yml:31 |
+| Error handler: ApiExceptionHandler, RFC 7807 ProblemDetail | src/main/java/com/acme/orders/web/ApiExceptionHandler.java:18 |
+| app_packages: [com.acme.orders] | OrdersApplication.java:1 |
+| Correlation id txnId, header X-Txn-Id, pattern 'txnId=([A-Za-z0-9-]{8,64})' | logback-spring.xml:9, TxnIdFilter.java:22 |
+
+## Questions
+1. Commit subjects start with a Jira key ("ORD-142: ..."). The kit also needs a `Slice: S-nn`
+   trailer on slice commits. Keep the Jira prefix and add the trailer? (guess: yes)
+2. The team file says "Java 17" (line 4); the build says 21. Which is right? (guess: 21, the file
+   is stale)
+3. Logs have no zone in the date pattern (logback-spring.xml:9). What zone do the servers run in?
+4. Where is txnId lost? The Kafka consumers do not read it (OrderEventsListener.java:30). Others?
+5. Which Dynatrace namespace is UAT, which is production?
+6. Production host names to block?
+
+## Split proposal
+| Block | Size | To | Why |
+| --- | --- | --- | --- |
+| Testing | 4,310 | .github/instructions/tests.instructions.md (applyTo: "**/src/test/**") | only for test files |
+| Release process | 2,650 | .github/skills/orders-release/SKILL.md | a procedure, needed only when releasing |
+| Architecture | 1,120 | docs/architecture.md, plus a one-line pointer | background for people |
+| "Use 4-space indent, no wildcard imports" | 60 | stays; follow-up ticket for Checkstyle | a linter can check it |
+```
+
+**Answer (driver).** The driver writes the answers under the questions in the proposal file: yes;
+21; UTC; also the nightly batch; `orders-uat` and `orders-prod`; `api.orders.acme.example`. They
+accept the split except Architecture, which stays. Then:
+
+```
+Use the onboarder agent to apply the onboarding answers
+```
+
+**Second run: apply (onboarder).** It adds `## Commands`, `## Commits` (Jira prefix and the
+`Slice:` trailer), `## Error handling` and `## Observability`, fixes the Java version, sets
+`investigation.correlation`, `app_packages`, `timezone` and `production_hosts` in
+`.github/devgent.yml`, and moves Testing and Release process unchanged. The rest of the team's
+lines stay as written. `./devgent doctor` reports the conventions as filled in.
+
+**Finish (driver).** `git diff` to review, `./devgent onboard --done`, commit with the install and
+open the pull request. Once it is merged, `rm -r .devgent-backup`.
+
 ## When a gate says no
 
 | Message contains | What it means | What to do |
@@ -517,6 +600,7 @@ evidence for a normal ticket's triage.
 | `structure` | The plan or the review is incomplete | `./devgent status` names the first item and `./devgent check` lists them all once the folder is committed; `./devgent view` shows the ones that need a human |
 | `review` | The diff was not reviewed, the code changed after the review, a blocker or major finding is not fixed, or a `decide` finding is not settled | Fix or decide the findings, then run the reviewer again on the current commit |
 | `dangerous-action` | An agent tried a human-only or destructive command | Run it yourself if it is right; this gate has no override |
+| `onboarding is not open` | The onboarder tried to write a setup file before the driver opened onboarding | Run `./devgent onboard` yourself; agents cannot |
 | `raw-logs` | An agent tried to read an investigation's `raw/` folder directly | It should read logs through `./devgent logs digest\|show\|grep\|trace`, which redact them. No override |
 
 A human can override the other gates with a reason (`./devgent override <gate> <reason>`); every

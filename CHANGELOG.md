@@ -31,6 +31,8 @@ already in flight must name every requirement on a slice's `Covers` line to pass
   `./devgent onboard --done`). While it is open, agents may write the setup files (conventions,
   settings, CODEOWNERS, `.github/instructions/`, the repository's own skills, `docs/`) without a
   ticket; the onboarder may write nothing else. Agents cannot open it.
+- Docs: README Onboarding section with its commands, and use case 11 in `docs/examples.md`
+  (a team's own 9,000-character file: proposal, answers, split, apply).
 - The hook blocks the committed `production_hosts` too, so an uncommitted edit to the settings can
   add hosts but not remove them.
 
