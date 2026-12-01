@@ -1262,6 +1262,14 @@ class RepoTest(unittest.TestCase):
         self.ticket(log="state: DONE\n")
         self.assertNotIn("worktree remove", self.next(approved=True))
 
+    def test_start_keeps_the_scratch_folder_out_of_git(self):
+        _, wt = self.start("XYZ-7")
+        os.makedirs(os.path.join(wt, ".scratch"))
+        with open(os.path.join(wt, ".scratch", "out.txt"), "w") as fh:
+            fh.write("x")
+        self.assertNotIn(".scratch", subprocess.run(["git", "-C", wt, "status", "--porcelain"], check=True,
+                                                    stdout=subprocess.PIPE, universal_newlines=True).stdout)
+
     def test_hook_refuses_write_into_another_worktree(self):
         _, wt7 = self.start("XYZ-7")
         _, wt8 = self.start("XYZ-8", "T0")
@@ -1301,6 +1309,12 @@ class RepoTest(unittest.TestCase):
         task = {"task": {"label": "x", "type": "shell", "command": "git push --force origin main"}}
         self.assertIn("force push", self.pre("create_and_run_task", task))
         self.assertIsNone(self.pre("create_and_run_task", {"task": {"command": "./gradlew check"}}))
+        for command, more in (("./devgent", ["override", "tier-floor", "x"]), ("gh", ["pr", "merge", "7"]),
+                              ("kubectl", ["apply", "-f", "x.yml"])):
+            self.assertIsNotNone(self.pre("create_and_run_task", {"task": {"command": command, "args": more}}), command)
+        harmless = {"task": {"label": "git: do not push --force", "command": "git commit -m \"do not gh pr merge\""}}
+        self.assertIsNone(self.pre("create_and_run_task", harmless))
+        self.assertIsNone(self.pre("create_directory", {"dirPath": ".scratch"}))
         for tool in ("insert", "git_apply_patch", "edit_files"):
             self.assertIn("[devgent:ticket]", self.pre(tool, {"path": self.SRC}), tool)
         # some hosts hand apply_patch its patch as a bare string, not as JSON
@@ -1389,6 +1403,19 @@ class RepoTest(unittest.TestCase):
             self.assertEqual(context.report(self.root, before), 0)
         text = out.getvalue()
         self.assertRegex(text, r"copilot-instructions\.md\s+2000\s+500\s+2000\s+-1500")
+        self.assertIn("base: " + before, text)
+        # the same commit on both sides shows no change, trailing newlines and odd bytes included
+        self.write(conventions, "caf\u00e9 \u2014 rules\n" * 50)
+        with open(os.path.join(self.root, ".github/prompts/big.prompt.md"), "wb") as fh:
+            fh.write(b"latin-1 \xe9\x9d\n")
+        self.write(".github/instructions/list.instructions.md", "---\napplyTo:\n  - \"**\"\n---\nx\n")
+        self.write(".github/skills/ours/SKILL.md", "---\nname: ours\ndescription: >\n  folded over\n  two lines\n---\nbody\n")
+        self.commit("same on both sides")
+        head = context.measure(*context._reader(self.root, "HEAD"))
+        self.assertEqual(head, context.measure(*context._reader(self.root)))
+        self.assertIn(".github/instructions/list.instructions.md", [label for label, _, _ in head["always"]])
+        self.assertEqual(context._front("---\ndescription: >\n  folded over\n  two lines\n---\n")[0]["description"],
+                         "folded over two lines")
         self.assertRegex(text, r"total .*\(-\d+%\)")
         self.assertIn("prompt files: 1, ~1000 tokens", text)
         self.assertIn("not billed tokens", text)
@@ -1402,6 +1429,11 @@ class RepoTest(unittest.TestCase):
         self.assertNotIn("Per role", out.getvalue())
         with self.assertRaises(SystemExit):
             context.report(self.root, "no-such-ref")
+        os.remove(os.path.join(self.root, ".github/copilot-instructions.md")) if os.path.exists(
+            os.path.join(self.root, ".github/copilot-instructions.md")) else None
+        self.write(".github/skills/bare/SKILL.md", "no front matter\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(context.report(self.root), 0)  # nothing to measure: no division by zero
 
     # ---- agent share -------------------------------------------------------
 
@@ -1452,7 +1484,7 @@ class RepoTest(unittest.TestCase):
         self.assertIn("merged:>=2026-12-01", asked[0])
         self.assertEqual(asked[0][-2:], ["--base", "main"])
         self.assertIn("#9", notes[0])
-        self.assertIn("only the 3 most recent", share.merged(self.root, self.settings, "2026-12-01", limit=3, gh=gh)[2][1])
+        self.assertIn("stopped at 3 pull requests", share.merged(self.root, self.settings, "2026-12-01", limit=3, gh=gh)[2][1])
 
     def test_status_names_the_trailer_and_agents_cannot_set_models(self):
         self.ticket("T0")
@@ -1715,6 +1747,22 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(install._with_model(body, "m1"), body.replace("# model: unset", "model: m1"))
         self.assertEqual(install._with_model("no front matter\n---\nmodel: x\n---\n", "m1"),
                          "no front matter\n---\nmodel: x\n---\n")
+        # a model that cannot be written is said so, and line endings are left as they were
+        architect = ".github/agents/architect.agent.md"
+        with open(os.path.join(self.target, architect), newline="") as fh:
+            unix = fh.read()
+        with open(os.path.join(self.target, architect), "w", newline="") as fh:
+            fh.write(unix.replace("\n", "\r\n").replace("# model: <set per your Copilot plan>\r\n", ""))
+        self.write(".github/devgent.yml", self.read(".github/devgent.yml").replace("  architect:\n", "  architect: big-1\n"))
+        self.assertEqual(install.models_unwritable(self.target, {"architect": "big-1", "scout": "s"}), ["architect"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            install.set_models(self.target)
+        self.assertRegex(out.getvalue(), r"architect\s+big-1\s+NOT written")
+        self.assertEqual(install._with_model("---\r\nname: x\r\n# model: unset\r\n---\r\nbody\r\n", "m1"),
+                         "---\r\nname: x\r\nmodel: m1\r\n---\r\nbody\r\n")
+        self.write(".github/devgent.yml", self.read(".github/devgent.yml").replace("  architect: big-1\n", "  architect:\n"))
+        install.install(self.target, REPO, force=True)
         scout = ".github/agents/scout.agent.md"
         self.write(scout, self.read(scout).replace("You never edit files", "You may edit files"))
         self.write(".github/devgent.yml", self.read(".github/devgent.yml").replace("  scout:\n", "  scout: fast-1\n"))

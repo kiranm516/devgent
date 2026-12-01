@@ -53,13 +53,14 @@ def start(root, ticket_id, tier, here=False, path=None):
     folder = "%s/%s" % (settings.artifact_root, ticket_id)
     if os.path.exists(os.path.join(root, folder)):
         raise FlowError("%s already exists" % folder)
+    # .git/info/exclude is shared by every worktree of the repository
+    tk.git_exclude(root, "/%s/" % settings.scratch_dir, "scratch files; never commit them")
     branch = tk.git(root, "rev-parse", "--abbrev-ref", "HEAD", check=False)
     if tk._names(ticket_id, branch) or here:
         if not tk._names(ticket_id, branch):
             tk.git(root, "switch", "-c", ticket_id)
             print("switched to new branch %s" % ticket_id)
         ci.new_ticket(root, ticket_id, tier)
-        tk.git_exclude(root, "/%s/" % settings.scratch_dir, "scratch files; never commit them")
         print("next: have the scout and architect fill %s/plan.md, then run `./devgent status`" % folder)
         return
 
@@ -287,8 +288,11 @@ def status(root):
     """One screen a new session, or a human, can resume from."""
     settings = config.load_settings(root)
     ticket = tk.resolve_ticket(root, settings)
+    trailer = ("ai trailer    %s on every commit an agent writes"
+               % " and ".join("`%s`" % line for line in settings.ai_trailers()))
     if ticket is None:
         print("no active ticket on this branch")
+        print(trailer)
         others = tk.ticket_worktrees(root, settings)
         if others:
             print("\ntickets in other worktrees of this repository:")
@@ -301,8 +305,7 @@ def status(root):
     print("ticket        %s" % ticket.id)
     print("state         %s" % (log.state or "unknown (line 1 of log.md must be `state: ...`)"))
     print("tier          %s   plan version %s" % (plan and plan.tier, plan and plan.version))
-    print("ai trailer    %s on every commit an agent writes"
-          % " and ".join("`%s`" % line for line in settings.ai_trailers()))
+    print(trailer)
     approval = (True, "not needed for T0")
     if plan and plan.tier in ("T1", "T2"):
         approval = tk.plan_approval(root, ticket)

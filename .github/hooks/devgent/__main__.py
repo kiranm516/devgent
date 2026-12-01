@@ -43,6 +43,7 @@ Setup
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 
@@ -248,7 +249,10 @@ def main(argv=None):
         report = ci.run(root, base, args.head, args.breaking_api_change, args.ready)
         ci.publish(report)
         if args.cmd == "ci":  # the pull request's own commits: a squash merge keeps no trailers
-            _share(root, ci.base_settings(root, base, args.head), base, args.head, summary=True)
+            try:
+                _share(root, ci.base_settings(root, base, args.head), base, args.head, summary=True)
+            except (tk.GitError, config.ConfigError, OSError) as exc:  # a report, never a gate
+                print("\nagent share not computed: %s" % exc)
         if args.cmd == "check" and args.head == "HEAD":
             settings = config.load_settings(root)
             if tk.git(root, "status", "--porcelain", "--", settings.artifact_root, check=False):
@@ -259,6 +263,8 @@ def main(argv=None):
     if args.cmd == "share":
         settings = config.load_settings(root)
         if args.since:
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.since):
+                raise SystemExit("--since takes a date as YYYY-MM-DD")
             totals, pulls, notes = share.merged(root, settings, args.since)
             print(share.text(totals, "Agent share of %d pull requests merged since %s" % (pulls, args.since), settings))
             print("".join("note: %s\n" % n for n in notes), end="")

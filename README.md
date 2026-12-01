@@ -252,7 +252,7 @@ gh pr ready                              # driver: the approver reviews the diff
 - The branch name must contain the ticket id (or set `DEVGENT_TICKET`).
 - Any change to `plan.md` cancels its approval, answers included: commit the answers first, then approve.
 - A T0 ticket carries only a short task note in `plan.md`. The driver approves it and normal PR review covers the diff.
-- Test code (`slice.test_paths`) sets no tier floor and does not count toward the slice cap, so adding tests to existing code is a T0 ticket whatever package it is in; deleting a test file still takes the tier of its path ([use case 12](docs/examples.md#12-tests-for-existing-code-t0)).
+- Test code (`slice.test_paths`) sets no tier floor and does not count toward the slice cap, so adding tests to existing code is a T0 ticket whatever package it is in; deleting a test file (renaming or moving one counts) still takes the tier of its path ([use case 12](docs/examples.md#12-tests-for-existing-code-t0)).
 - Agents may run `status`, `check`, `tier`, `view`, `share`, `context` and `slice review`. Starting a slice is the driver's step. The hook blocks agents from `override`, `answer`, `slice accept`, `slice start --reopen`, `update`, `install` and `models`.
 - Markdown is the record; the page from `view` is generated from it, lives under `.git/devgent/view/` and is never committed. Agents draw Mermaid diagrams in `plan.md` only when a trigger in the template applies. The page loads Mermaid from a CDN to draw them and shows their source when offline.
 - A decision is a `### D-01: question` block in `plan.md` with lettered options, a recommendation and its rationale. CI needs at least two options, a recommendation and the answer.
@@ -276,6 +276,7 @@ Agent share of 14 pull requests merged since 2026-12-01 (trailer `AI-Codegen: tr
 production            812       1040     78%
 tests                1310       1422     92%
 commits                41         53
+Lines are added plus deleted, per commit. Only production and test code is counted.
 ```
 
 The `gates` job prints the same table for each pull request in its summary. Both read the pull
@@ -299,11 +300,13 @@ path-specific instructions and prompt files are listed separately as loaded when
 "before" of a tidy-up is the commit before it:
 
 ```
-Every request                                      chars  ~tokens  at a1b2c3d   change
-  AGENTS.md                                         3386      847        847       +0
-  .github/copilot-instructions.md                   3120      780      12050   -11270
-  skill descriptions (8)                            2710      678        522     +156
-  total                                             9216     2305      13419   -11114  (-83%)
+Static context per session (estimate: characters / 4; not billed tokens)
+
+Every request                                      chars  ~tokens      at base   change
+  AGENTS.md                                         3386      847          847       +0
+  .github/copilot-instructions.md                   3120      780        12050   -11270
+  skill descriptions (8)                            2710      678          522     +156
+  total                                             9216     2305        13419   -11114  (-83%)
 ```
 
 It counts files, not requests: source files read, build output and the conversation are not in

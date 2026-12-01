@@ -26,7 +26,7 @@ slice:
     - "**/src/main/**"
   # Test code: never counts toward the cap, and the tier path rules below skip it, so a
   # ticket that only adds or changes tests can be T0 whatever package the tests are in.
-  # Deleting a test file still takes the tier of its path.
+  # Deleting a test file (renaming or moving one counts) still takes the tier of its path.
   test_paths:
     - "**/src/test/**"
 

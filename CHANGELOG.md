@@ -27,14 +27,16 @@ already in flight must name every requirement on a slice's `Covers` line to pass
   the Atlassian MCP server, read-only, including `tracker.acceptance_field`.
 - New setting `slice.test_paths` (default `**/src/test/**`). **Behaviour change:** test code no
   longer sets a tier floor, so a ticket that only adds or changes tests can be T0 in any
-  package. Deleting a test file still takes the tier of its path (CI checks it). To keep
+  package. Deleting a test file still takes the tier of its path (CI checks it); renaming or
+  moving one counts as deleting it. To keep
   the old behaviour set `test_paths: []`. A path that is also under `production_paths` stays
   production code.
 - `spring-boot-testing` skill: a "Red first" section. A test for new behaviour must fail before
   the code exists; a test pinning existing behaviour must pass on the unchanged code. The
   implementer runs a class's existing tests before changing it.
 - The reviewer's correctness pass checks that new code is reachable.
-- The hook recognises the file, terminal and task tools of VS Code and JetBrains agents, which
+- The hook recognises the file and terminal tools of VS Code and JetBrains agents, and checks
+  the command and arguments of a task they create, which
   read the same `.github/hooks/devgent.json`, and answers a host that sends snake_case input in
   the nested form it expects. In VS Code set the session target to Copilot. Untested on both;
   the README's known limits say what is documented, what is reported and how to check.
@@ -49,8 +51,8 @@ already in flight must name every requirement on a slice's `Covers` line to pass
   names the pattern test and the number of files read.
 - Smaller context: the `log.md` template's comment lists only the lines written by hand, and the
   `log-investigation` and `repo-onboarding` skill descriptions are shorter.
-- Settings: none required. To use them, copy the `ai_share`, `pr`, `models` and `tracker`
-  sections from the kit's `.github/devgent.yml`. `copilot-instructions.md` has a new line on the
+- Settings: none required. To use them, copy the `ai_share`, `pr`, `models`, `tracker` and
+  `scratch` sections and `slice.test_paths` from the kit's `.github/devgent.yml`. `copilot-instructions.md` has a new line on the
   AI trailer under `## Commits`; that file is yours, so copy it in.
 - Docs: README sections on the agent share and on models and context cost; use case 12 in
   `docs/examples.md` (tests for existing code as a T0 ticket).
