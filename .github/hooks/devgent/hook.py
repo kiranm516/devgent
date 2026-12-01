@@ -15,7 +15,7 @@ import sys
 import tempfile
 import time
 
-from . import config, ticket as tk
+from . import config, onboard, ticket as tk
 
 SHELL_WORDS = ("bash", "powershell", "shell", "execute")
 WRITE_TOOLS = {"edit", "create", "write", "multiedit", "str_replace_editor", "apply_patch", "str_replace"}
@@ -43,6 +43,7 @@ DANGEROUS = [
     ("secret access", r"\bgh\s+(auth\s+token|secret)\b"),
     ("overriding a gate, accepting a slice, answering a decision or changing the kit",
      r"\bdevgent(\.cmd)?[\"']?\s+(override|update|install|answer|slice\s+accept)\b"),
+    ("opening onboarding", r"\bdevgent(\.cmd)?[\"']?\s+onboard\b(?!\s+--report\s*$)"),
     ("reopening an accepted slice", r"\bdevgent(\.cmd)?[\"']?\s+slice\b%s--reopen\b" % _SEG),
     ("writing a human-only log entry",
      r"\boverride\s+[a-z-]+(:S-\d+)?\s+by\b|\bslice\s+S-\d+\s+accepted\b"),
@@ -70,6 +71,9 @@ ROLE_RULES = (
      "the implementer may not change plan.md or review.md"),
     ("investigator", lambda p, f, s: s.investigation_of(p) is not None and not s.is_raw_log(p),
      "the investigator writes only in investigation folders, and never into raw/"),
+    ("onboarder", lambda p, f, s: onboard.setup_file(p, s),
+     "the onboarder writes only the setup files: .github/copilot-instructions.md, .github/devgent.yml, "
+     "CODEOWNERS, .github/instructions/, the repository's own skills and docs/"),
 )
 RAW_LOGS = ("raw logs are not redacted: read them through `./devgent logs digest|show|grep|trace`, "
             "which redact what they print")
@@ -164,6 +168,16 @@ def _raw_logs_shell(command, settings, root, cwd):
                 and (root is None or os.path.isdir(os.path.join(root, folder))))
 
 
+def _committed_hosts(root):
+    """production_hosts as committed: an uncommitted edit to the settings can add hosts to the
+    block list but never remove one."""
+    text = tk.git(root, "show", "HEAD:" + config.SETTINGS_PATH, check=False) if root else ""
+    try:
+        return set(config.load_settings(root, text).production_hosts) if text else set()
+    except config.ConfigError:
+        return set()
+
+
 def check_shell(command, settings, root=None, cwd=None):
     command = _MESSAGE.sub(" ", command)
     for label, pattern in DANGEROUS:
@@ -179,7 +193,7 @@ def check_shell(command, settings, root=None, cwd=None):
         raise Deny("dangerous-action", "blocked: the command touches a credential file")
     if _raw_logs_shell(command, settings, root, cwd):
         raise Deny("raw-logs", "blocked: " + RAW_LOGS)
-    for host in settings.production_hosts:
+    for host in set(settings.production_hosts) | _committed_hosts(root):
         if host and host in command:
             raise Deny("dangerous-action", "blocked: %s is a production endpoint" % host)
 
@@ -206,6 +220,12 @@ def check_write(root, settings, rel, raw, role, approval=tk.plan_approval, waive
             deny("role", "%s (tried to write %s)" % (text, rel))
     if settings.investigation_of(rel):
         return  # an investigation is not a ticket: no plan, no slices, never committed
+    if onboard.setup_file(rel, settings):
+        if onboard.is_open(root):
+            return  # the driver opened onboarding; reviewed in the onboarding pull request
+        if role and _is_role(role, "onboarder"):
+            deny("ticket", "onboarding is not open: the driver runs `./devgent onboard` to open it")
+            return
 
     if owner:
         if ticket_file == "log.md" and HUMAN_ONLY_LOG.search(raw or ""):

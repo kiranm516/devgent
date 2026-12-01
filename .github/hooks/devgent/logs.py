@@ -561,20 +561,9 @@ def stack_summary(chain, app_packages, redact, frames=3, app_frames=5):
 
 
 def _exclude(root, settings):
-    """Keep investigation folders out of git: raw logs are never committed. Uses the
-    repository's local exclude file, so no tracked file changes."""
-    rel = tk.git(root, "rev-parse", "--git-path", "info/exclude")
-    path = rel if os.path.isabs(rel) else os.path.join(root, rel)
-    entry = "/%s/" % settings.investigation_dir
-    try:
-        with open(path, encoding="utf-8") as fh:
-            if entry in fh.read().split("\n"):
-                return
-    except OSError:
-        pass
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "a", encoding="utf-8") as fh:
-        fh.write("\n# devgent: investigation folders hold downloaded logs; never commit them\n%s\n" % entry)
+    """Keep investigation folders out of git: raw logs are never committed."""
+    tk.git_exclude(root, "/%s/" % settings.investigation_dir,
+                   "investigation folders hold downloaded logs; never commit them")
 
 
 def new_id(base, title=None):

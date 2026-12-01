@@ -11,8 +11,9 @@ When changing the kit:
 - Edit `AGENTS.md`, agent files, skills, hooks and config directly when the change calls for it.
 - Run the tests after changes:
   `PYTHONPATH=.github/hooks python3 -m unittest discover -s .github/hooks/tests`
-- `.github/copilot-instructions.md` is a template for service repositories (Java, Spring Boot,
-  Gradle, `Slice: S-nn` trailers). It does not describe this repo; edit it only as product content.
+- `docs/agent-work/_templates/copilot-instructions.md` is the conventions template for service
+  repositories (Java, Spring Boot, Gradle, `Slice: S-nn` trailers); install copies it to their
+  `.github/copilot-instructions.md`. It does not describe this repo; edit it only as product content.
 - The `gates` CI check fails on PRs here because there is no ticket folder. That is expected; a
   human merges knowing why. Don't try to make it pass by adding a ticket folder.
 

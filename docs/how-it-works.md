@@ -38,7 +38,9 @@ implementer in the active slice's paths, the reviewer in `review.md`.
 
 A fifth agent, the investigator, works outside tickets: it finds the cause of a reported issue
 from logs and code, writes only in its investigation folder and changes no code
-([example 10](examples.md#10-investigating-a-reported-issue)).
+([example 10](examples.md#10-investigating-a-reported-issue)). A sixth, the onboarder, sets up a
+repository once: it fills the conventions and settings from the code and asks about the rest
+([Onboarding](../README.md#onboarding)).
 
 ## 3. What enforces it
 

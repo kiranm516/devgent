@@ -27,6 +27,7 @@ which command moves the ticket on. The service, ticket ids and class names are m
 | `reviewer` | agent | Challenges the plan, then reviews the diff, in `review.md` |
 | `implementer` | agent | Builds one slice at a time, inside that slice's paths |
 | `investigator` | agent | Finds the cause of a reported issue from logs and code; writes only its investigation folder ([use case 10](#10-investigating-a-reported-issue)) |
+| `onboarder` | agent | Fills the conventions and settings from the code, asks about anything uncertain, proposes splitting a large conventions file; writes only the setup files ([Onboarding](../README.md#onboarding)) |
 
 You hand work to an agent by naming it in your prompt, for example
 `Use the scout agent to triage ORD-142: <ticket text>`.

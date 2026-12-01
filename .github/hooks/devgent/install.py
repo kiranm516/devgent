@@ -29,11 +29,13 @@ KIT_OWNED = (
     ".github/agents/implementer.agent.md",
     ".github/agents/reviewer.agent.md",
     ".github/agents/investigator.agent.md",
+    ".github/agents/onboarder.agent.md",
     ".github/skills/spring-rest-api-design",
     ".github/skills/spring-boot-testing",
     ".github/skills/secure-api-review",
     ".github/skills/minimal-change",
     ".github/skills/log-investigation",
+    ".github/skills/repo-onboarding",
     ".github/workflows/agent-gates.yml",
     "docs/agent-work/_templates",
 )
@@ -43,6 +45,10 @@ REPO_OWNED = (
     ".github/copilot-instructions.md",
     ".github/CODEOWNERS",
 )
+# Where a repository-owned file comes from in the kit, when not the same path. The conventions
+# template lives with the other templates, so every install also keeps a current copy of it
+# for `./devgent onboard` to compare against, and the kit's own Copilot does not read it.
+REPO_OWNED_SOURCE = {".github/copilot-instructions.md": "docs/agent-work/_templates/copilot-instructions.md"}
 
 
 class InstallError(Exception):
@@ -182,12 +188,13 @@ def install(target, kit=None, force=False):
             if existing:
                 summary["codeowners"] = existing[0]
                 continue
+        source = os.path.join(kit, REPO_OWNED_SOURCE.get(rel, rel))
         if os.path.exists(dest):
-            if sha256(dest) != sha256(os.path.join(kit, rel)):
+            if sha256(dest) != sha256(source):
                 summary["kept"].append(rel)
         else:
             os.makedirs(os.path.dirname(dest), exist_ok=True)
-            shutil.copy2(os.path.join(kit, rel), dest)
+            shutil.copy2(source, dest)
             summary["created"].append(rel)
 
     # AGENTS.md is shared only if the kit wrote it (it carries the marker).

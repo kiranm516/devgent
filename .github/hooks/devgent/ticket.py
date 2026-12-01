@@ -33,6 +33,22 @@ def repo_root(cwd):
         return None
 
 
+def git_exclude(root, entry, comment):
+    """Add `entry` to the repository's local exclude file (.git/info/exclude) once. Keeps
+    local-only folders out of git without changing a tracked file."""
+    rel = git(root, "rev-parse", "--git-path", "info/exclude")
+    path = rel if os.path.isabs(rel) else os.path.join(root, rel)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            if entry in fh.read().split("\n"):
+                return
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write("\n# devgent: %s\n%s\n" % (comment, entry))
+
+
 def state_dir(root):
     """Local, never-committed directory for the approval cache and audit log.
     It lives in the main checkout's .git, so every worktree of the repository shares it."""
@@ -109,7 +125,7 @@ def sections(text, level=2):
     out, current, in_fence = {}, None, False
     marker = "#" * level + " "
     for line in text.splitlines():
-        if line.lstrip().startswith("```"):
+        if line.lstrip().startswith(("```", "~~~")):
             in_fence = not in_fence
         if not in_fence and line.startswith(marker):
             current = line[len(marker):].strip().lower()

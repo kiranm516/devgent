@@ -10,6 +10,30 @@ update never requires one unless this file says so.
 Settings: none required. `review.max_fix_rounds` is now enforced (it was guidance), and a plan
 already in flight must name every requirement on a slice's `Covers` line to pass `structure`.
 
+### Onboarding
+
+- New: `./devgent onboard` and the `onboarder` agent with the `repo-onboarding` skill. The agent
+  reads the code (build files, config, logging, error handler, tests, CI, git history) and fills
+  `.github/copilot-instructions.md` and `.github/devgent.yml`. It shows every value with its
+  evidence and asks about anything inferred, contradicted or decided by the team, and writes only
+  what the driver confirmed.
+- A team-written conventions file is backed up to `.devgent-backup/` (kept out of git) and merged:
+  the team's lines stay as written, missing kit sections are added. A large file gets a split
+  proposal (path-specific `.github/instructions/`, the team's own skills, docs, linters), decided
+  block by block.
+- The conventions template moved to `docs/agent-work/_templates/copilot-instructions.md`, so every
+  install keeps a current copy to compare against. A new install still gets it as
+  `.github/copilot-instructions.md`.
+- `./devgent doctor` warns when the conventions lack `## Commands` or `## Commits` (a team file
+  with no TODOs used to pass), notes a file over 4,000 characters, and no longer counts the
+  "TODO" in the template's guidance comment.
+- Onboarding is a window a person opens with `./devgent onboard` (24 hours, or until
+  `./devgent onboard --done`). While it is open, agents may write the setup files (conventions,
+  settings, CODEOWNERS, `.github/instructions/`, the repository's own skills, `docs/`) without a
+  ticket; the onboarder may write nothing else. Agents cannot open it.
+- The hook blocks the committed `production_hosts` too, so an uncommitted edit to the settings can
+  add hosts but not remove them.
+
 ### Investigations
 
 - New: investigate a reported issue from logs without a code change. `./devgent investigate <id>`

@@ -13,6 +13,7 @@ This repository is the kit. You install it into each service repository and upda
 and the ideas the kit is built on.
 
 - [Install](#install)
+- [Onboarding](#onboarding): fill the conventions and settings from your code, with your existing file kept
 - [Update](#update)
 - [Doctor](#doctor)
 - [What is shared and what is yours](#what-is-shared-and-what-is-yours)
@@ -38,7 +39,7 @@ The installer copies the kit, runs the setup check, and prints a numbered list o
 do in this repository. Work through that list; `./devgent doctor` re-checks it at any time.
 Typically it is:
 
-1. **Conventions**: fill in the TODOs in `.github/copilot-instructions.md`.
+1. **Conventions and settings**: run `./devgent onboard`, then in Copilot CLI `Use the onboarder agent to onboard this repository`. See [Onboarding](#onboarding). You can also fill in the TODOs in `.github/copilot-instructions.md` by hand.
 2. **Path rules**: adjust `tier_rules` and `slice.production_paths` in `.github/devgent.yml` to the repository's layout. Set `worktrees.dir` there if ticket worktrees should live somewhere other than next to the checkout.
 3. **Owners**: replace the placeholders in `.github/CODEOWNERS` and uncomment the rules.
 4. **Merge**: commit, open a pull request and merge it. The `gates` check fails on this first PR because it carries no ticket folder, so merge it before step 5.
@@ -46,6 +47,57 @@ Typically it is:
 6. **Investigations** (optional, for diagnosing reported issues from logs): in `.github/devgent.yml` set `investigation.correlation` (how your request id appears in the logs), `investigation.app_packages` (your base package) and, if your plain-text logs carry no zone, `investigation.timezone`. Fill the `## Observability` section of `.github/copilot-instructions.md`. `doctor` lists what is still unset under "Investigations (optional)". Nothing to do on GitHub. See [Investigating a reported issue](#investigating-a-reported-issue).
 
 The installer never destroys what is already there. An existing `AGENTS.md` or `CODEOWNERS` (in any of GitHub's three locations) is kept, and it tells you what to merge in. If one of the kit's own paths already holds a different file, it stops and lists the files; `--force` lets the kit replace them.
+
+## Onboarding
+
+The conventions file and the settings describe your repository, so most of their values are in
+your code already. The `onboarder` agent finds them and asks you about the rest.
+
+```bash
+./devgent onboard
+```
+
+It prepares, then hands over to the agent:
+
+- If `.github/copilot-instructions.md` was written by your team, it copies it to
+  `.devgent-backup/` (kept out of git through `.git/info/exclude`). Install keeps your file as it
+  is, so the kit's sections (`## Commands`, `## Commits`, `## Observability`) are missing from it
+  until onboarding adds them.
+- It lists the sections the file lacks, the TODOs left, and its size by section.
+- It opens onboarding for 24 hours: agents may write the setup files (below) without a ticket.
+  Only a person can open it; the hook blocks agents from running `./devgent onboard`.
+
+Then in Copilot CLI: `Use the onboarder agent to onboard this repository`. The agent:
+
+1. Reads your conventions file, `.github/instructions/`, README and CONTRIBUTING, then the code:
+   build files, `application*.yml`, `logback*.xml`, the error handler, tests, CI and git history.
+2. Writes one proposal to `.devgent-backup/proposal.md` and shows it to you: the values it found,
+   each with its evidence (`path:line`), and numbered questions for everything else, each with its
+   best guess. **When in doubt it asks**: anything inferred, contradicted or a team decision
+   (limits, owners, production hosts, Dynatrace environments) is a question, never a guess
+   written down.
+3. If the file is large or mixes rules with procedures and background, the proposal includes a
+   split, block by block: path-specific rules to `.github/instructions/<topic>.instructions.md`
+   (with `applyTo`), procedures to your own skills, background to `docs/`. Rules a linter could
+   check stay and are listed as a follow-up ticket. You decide each block; text is moved unchanged.
+4. Stops. Write your answers under the questions in the proposal file, or pass them along:
+   `Use the onboarder agent to apply the onboarding answers: 1. ... 2. ...`. On that second run it
+   writes only what you confirmed, keeps your wording, adds missing sections, and leaves a `TODO`
+   with a note for anything still open. Then it runs `./devgent doctor`.
+
+It writes only the setup files (the hook enforces it): the conventions file,
+`.github/devgent.yml`, CODEOWNERS, `.github/instructions/`, your own skills and `docs/`. Review
+the diff, run `./devgent onboard --done` to close onboarding, commit, and delete
+`.devgent-backup/` once that is merged; git history keeps the original.
+`./devgent onboard --report` prints the comparison without opening anything.
+
+The first onboarding goes in the install pull request. Run it again after an update that adds
+template sections; it fills only the new ones. Like an update, that later pull request changes
+T2 paths (`.github/devgent.yml`, CODEOWNERS) and carries no ticket folder, so once `gates` is
+required it fails that check: merge it knowing why, or give it a T2 ticket.
+
+While onboarding is open, the production hosts the hook blocks are those committed plus any you
+add: removing one from `.github/devgent.yml` takes effect only once it is committed.
 
 ## Update
 
@@ -78,7 +130,7 @@ It checks, and gives a fix for each problem:
 | Area | What it checks |
 | --- | --- |
 | Kit | installed version, shared files missing or edited locally, newer version available |
-| Configuration | settings file loads, conventions still have TODOs, CODEOWNERS has real owners |
+| Configuration | settings file loads, conventions have the `## Commands` and `## Commits` sections and no TODOs (and a note if the file is large), CODEOWNERS has real owners |
 | Investigations (optional) | correlation id, application packages and log time zone are set; the conventions have an `## Observability` section. Notes only, never a warning |
 | Local hook | runs the registered hook with a test force push and expects it to be blocked |
 | Developer machine | Python version, Copilot CLI, `gh` installed and logged in |
@@ -91,16 +143,17 @@ It exits non-zero when there is a problem, so it can run in a setup script. `--o
 
 | | Files | On update |
 | --- | --- | --- |
-| **Shared** (the kit) | `devgent`, `devgent.cmd`, `.github/hooks/devgent.json`, `.github/hooks/devgent/`, the five agents in `.github/agents/`, the five skills in `.github/skills/`, `.github/workflows/agent-gates.yml`, `docs/agent-work/_templates/`, `AGENTS.md` | Replaced. Do not edit them in a service repository; change them here. |
+| **Shared** (the kit) | `devgent`, `devgent.cmd`, `.github/hooks/devgent.json`, `.github/hooks/devgent/`, the six agents in `.github/agents/`, the six skills in `.github/skills/`, `.github/workflows/agent-gates.yml`, `docs/agent-work/_templates/` (it holds the conventions template too), `AGENTS.md` | Replaced. Do not edit them in a service repository; change them here. |
 | **Yours** (per repository) | `.github/devgent.yml` (slice cap, WIP limits, tier path rules, worktree location), `.github/copilot-instructions.md` (conventions), `.github/CODEOWNERS` | Created on first install, then never touched |
 | **Yours** (per ticket) | `docs/agent-work/<ticket-id>/` | Never touched |
 | **Yours** (per investigation, local only) | `.investigations/<id>/` | Never touched, never committed |
+| **Yours** (local only) | `.devgent-backup/`, copies `./devgent onboard` made of your conventions file | Never touched, never committed; delete it once onboarding is merged |
 
-Your own agents, skills and workflows next to the kit's are left alone. The kit's five skill folders and `docs/agent-work/_templates/` belong to it whole: if you add a file inside one, install and update stop and list it instead of deleting it.
+Your own agents, skills and workflows next to the kit's are left alone. The kit's six skill folders and `docs/agent-work/_templates/` belong to it whole: if you add a file inside one, install and update stop and list it instead of deleting it.
 
 ## Writing your own skill
 
-The kit ships five skills as a baseline, not a complete set. Add your team's own in
+The kit ships six skills as a baseline, not a complete set. Add your team's own in
 `.github/skills/<name>/SKILL.md`, next to the kit's. Each kit skill is an example of one kind:
 
 | Kind | Example | Shape |
@@ -109,7 +162,7 @@ The kit ships five skills as a baseline, not a complete set. Add your team's own
 | Design checklist | `spring-rest-api-design` | What a plan section must state |
 | Technique | `spring-boot-testing` | A table for choosing, then rules for doing |
 | Review pass | `secure-api-review` | What to look for, each tied to a concrete failure |
-| Procedure | `log-investigation` | Steps in order, templates for what to produce, and a reference file |
+| Procedure | `log-investigation`, `repo-onboarding` | Steps in order, templates for what to produce, and a reference file |
 
 A skill is worth writing when all three are true:
 

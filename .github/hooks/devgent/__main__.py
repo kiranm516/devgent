@@ -27,6 +27,10 @@ Investigate a reported issue from logs (no code change)
       (every logs command takes --in <id>; the default is the most recent investigation)
 
 Setup
+  onboard                        open onboarding for the onboarder agent: back up your conventions
+                                 file, compare it with the kit's template and measure it
+      --report                   only print the comparison (what the agent runs)
+      --done                     close onboarding: setup files need a ticket again
   doctor                         find problems with this repository's setup
   update [--ref v1.2.0]          update the kit in this repository, optionally pinned to a tag
   install <target-repo>          install the kit into another repository
@@ -37,7 +41,7 @@ import os
 import subprocess
 import sys
 
-from . import ci, config, doctor, flow, hook, install, logs, ticket as tk, view
+from . import ci, config, doctor, flow, hook, install, logs, onboard, ticket as tk, view
 
 
 def _parser():
@@ -108,6 +112,9 @@ def _parser():
     q.add_argument("wanted", metavar="ID")
     for q in lsub.choices.values():
         q.add_argument("--in", dest="inv", metavar="ID", help="investigation id (default: the most recent)")
+    p = sub.add_parser("onboard")
+    p.add_argument("--report", action="store_true", help="only print the comparison; changes nothing")
+    p.add_argument("--done", action="store_true", help="close onboarding")
     p = sub.add_parser("doctor")
     p.add_argument("--offline", action="store_true", help="skip checks that need the network")
     p = sub.add_parser("update")
@@ -199,6 +206,8 @@ def main(argv=None):
         return 1 if report.count(doctor.FAIL) else 0
     if args.cmd == "update":
         return _update(root, args)
+    if args.cmd == "onboard":
+        return onboard.done(root) if args.done else onboard.prepare(root, report_only=args.report)
     if args.cmd in ("check", "ci", "tier"):
         base = args.base or tk.default_base(root)
         if not base:

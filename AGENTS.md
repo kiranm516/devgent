@@ -17,8 +17,10 @@ stop and report it; never look for a way around it.
    stops: the driver creates the folder with `./devgent start <ticket-id> --tier T0|T1|T2`,
    which gives the ticket its own git worktree on a branch named after it. Work only inside
    that worktree; another ticket's worktree is another repository to you.
-   The investigator is the exception: an investigation of a reported issue needs no ticket and
-   works only in `.investigations/<id>/`.
+   Two exceptions need no ticket: the investigator (a reported issue, written only in
+   `.investigations/<id>/`) and the onboarder (this repository's setup: the conventions file,
+   `.github/devgent.yml`, CODEOWNERS, path-specific instructions, the repository's own skills and
+   `docs/`, only while a person has opened onboarding with `./devgent onboard`).
 
 ## Rules
 
@@ -35,7 +37,7 @@ stop and report it; never look for a way around it.
 - **Plan mismatch = stop.** Log it; the architect revises; the plan is approved again.
 - No credentials, production customer data or sensitive payloads in prompts, logs or artifacts.
 - Never edit your own instructions, skills, hooks or `.github/devgent.yml` unless the
-  approved plan names those files.
+  approved plan names those files (the onboarder's setup files are the exception above).
 
 Conventions for this codebase are in `.github/copilot-instructions.md`. Where they disagree with
 a skill, the conventions win; they never relax a rule above or a gate. Limits (slice cap, tier

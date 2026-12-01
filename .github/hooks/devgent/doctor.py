@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import sys
 
-from . import config, install, ticket as tk
+from . import config, install, onboard, ticket as tk
 
 OK, WARN, FAIL, INFO = "ok", "warn", "FAIL", "info"
 REQUIRED_CHECK = "gates"  # the job id in .github/workflows/agent-gates.yml
@@ -88,14 +88,7 @@ class Doctor:
         if loaded and not loaded.production_hosts:
             self.add(WARN, "production_hosts is empty, so no production endpoint is blocked",
                      "list your production host names in %s" % config.SETTINGS_PATH)
-        text = self._read(".github/copilot-instructions.md")
-        if text is None:
-            self.add(FAIL, ".github/copilot-instructions.md is missing", "run `./devgent update`")
-        elif "TODO" in text:
-            self.add(WARN, ".github/copilot-instructions.md still has %d TODO placeholders" % text.count("TODO"),
-                     "fill in the stack, data store and error-handling conventions")
-        else:
-            self.add(OK, ".github/copilot-instructions.md is filled in")
+        self.conventions()
         # GitHub uses the first CODEOWNERS it finds, in this order
         place = next((p for p in install.CODEOWNERS_PLACES if self._read(p) is not None), None)
         owners = self._read(place) if place else ""
@@ -112,6 +105,30 @@ class Doctor:
         else:
             self.add(OK, "CODEOWNERS has %d active rules" % len(active))
         return loaded
+
+    def conventions(self):
+        path = onboard.CONVENTIONS
+        text = self._read(path)
+        if text is None:
+            self.add(FAIL, "%s is missing" % path, "run `./devgent onboard`")
+            return
+        template = self._read(onboard.TEMPLATE)
+        missing = onboard.missing_sections(text, template) if template else []
+        required = [h for h in missing if h in onboard.REQUIRED_SECTIONS]
+        if required:
+            self.add(WARN, "%s has no %s section: the template's place for the build command agents run "
+                           "and the `Slice: S-nn` commit trailer the gates check"
+                     % (path, ", ".join("`## %s`" % h for h in required)),
+                     "run `./devgent onboard`, then the onboarder agent; if your file has them under "
+                     "another heading, rename it")
+        if onboard.todo_count(text):
+            self.add(WARN, "%s still has %d TODO placeholders" % (path, onboard.todo_count(text)),
+                     "run `./devgent onboard`, then the onboarder agent, or fill them in")
+        elif not required:
+            self.add(OK, "%s is filled in" % path)
+        if len(text) > onboard.LARGE_CHARS:
+            self.add(INFO, "%s is %d characters, sent with every Copilot request; the onboarder can propose "
+                           "a split into path-specific instructions, skills and docs" % (path, len(text)))
 
     def investigation(self, settings):
         """Optional setup for investigating reported issues from logs. Only notes: a repository
@@ -131,9 +148,9 @@ class Doctor:
                            "set it to your base package, e.g. [com.acme]")
         self.add(INFO, "log times without a zone are read as %s (investigation.timezone)" % settings.log_timezone)
         text = self._read(".github/copilot-instructions.md") or ""
-        if "## Observability" not in text:
-            self.add(INFO, ".github/copilot-instructions.md has no `## Observability` section; copy it from the "
-                           "kit's template so the investigator knows where the correlation id is lost")
+        if "observability" not in tk.sections(text):
+            self.add(INFO, ".github/copilot-instructions.md has no `## Observability` section; the onboarder "
+                           "agent adds it, so the investigator knows where the correlation id is lost")
         if settings.log_source == "dynatrace-mcp":
             self.add(INFO, "investigation.source is dynatrace-mcp: configure the Dynatrace MCP server in Copilot "
                            "under the name `dynatrace`, with a read-only token (see the kit's README)")
@@ -283,7 +300,7 @@ class Doctor:
 
     def _read(self, rel):
         try:
-            with open(os.path.join(self.root, rel), encoding="utf-8") as fh:
+            with open(os.path.join(self.root, rel), encoding="utf-8", errors="replace") as fh:
                 return fh.read()
         except OSError:
             return None
