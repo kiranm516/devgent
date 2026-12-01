@@ -5,7 +5,9 @@ What each version of the kit changes for a service repository. A release is a gi
 `.github/devgent.yml` needs a change: a key the file leaves out takes the kit's default, so an
 update never requires one unless this file says so.
 
-## Unreleased
+## v0.1.0 (2026-12-01)
+
+The first tagged release. Pin it with `./devgent update --ref v0.1.0`.
 
 Settings: none required. `review.max_fix_rounds` is now enforced (it was guidance), and a plan
 already in flight must name every requirement on a slice's `Covers` line to pass `structure`.
