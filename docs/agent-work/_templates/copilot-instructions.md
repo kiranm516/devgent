@@ -50,4 +50,7 @@ themselves go in `investigation.correlation` in `.github/devgent.yml`):
 ## Commits
 
 - One commit per slice, with the trailer `Slice: S-nn`.
+- Every commit an agent writes ends with the AI trailer lines `./devgent status` prints
+  (`AI-Codegen: true` by default; a second line can name the agent). A commit written by hand
+  does not.
 - No unrelated formatting, dependency upgrades or refactoring in a slice.

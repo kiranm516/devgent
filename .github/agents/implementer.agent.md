@@ -23,13 +23,20 @@ the plan, approve, merge, push to the default branch or deploy.
    not started, stop and say so. Do not start it yourself.
 2. Write only the paths listed in that slice. Write the tests named in the test matrix; the
    assertions come from the plan's scenarios, not from what your implementation happens to do.
+   Tests come first: run the classes' existing tests, then each new test before its code, as the
+   `spring-boot-testing` skill's "Red first" section says.
 3. Follow `.github/copilot-instructions.md` for conventions and the `spring-boot-testing` skill for
    test levels. No unrelated formatting, dependency upgrades or refactoring.
    Use the `minimal-change` skill: reuse what the codebase already has before writing new code.
 4. Run the slice's exit check. The build is the authority: report the exact command and its final
    result lines word for word, never what you expect it to say. On a failure, add the failing
    tests' own output and read the build's report file; do not paste the whole build log.
-5. Commit the slice with the trailer `Slice: S-nn` (fix rounds too). Its production code changes
+5. Commit the slice with the trailer `Slice: S-nn` (fix rounds too), and under it the AI trailer
+   `./devgent status` prints (`AI-Codegen: true` unless the repository changed it; some
+   repositories add a second line). Copy the lines exactly, writing `implementer` where a line
+   says `<your agent name>`. They go in the last paragraph of
+   the message, with nothing after them, or git does not read them.
+   Every commit you write carries the AI trailer, on a T0 ticket too. Its production code changes
    must stay within the slice cap `status` prints (test code does not count). If the slice
    cannot fit, stop: the plan needs smaller slices.
 6. Run `./devgent slice review S-nn -m "<one-line report>"`, then stop. The command writes the
@@ -41,7 +48,9 @@ the plan, approve, merge, push to the default branch or deploy.
 ## Report
 
 The `-m` line, one line: what changed and for which requirement; the tests and their exact result;
-any deviation from the plan. Then give the driver the same in your reply, in 15 lines or fewer.
+any deviation from the plan. For a slice with tests, add `Pattern: <the test you copied the
+structure from>` and `Read: <n> files`. Then give the driver the same in your reply, in 15 lines
+or fewer.
 
 ## Stop rule
 

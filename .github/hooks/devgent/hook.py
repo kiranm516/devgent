@@ -17,9 +17,17 @@ import time
 
 from . import config, onboard, ticket as tk
 
-SHELL_WORDS = ("bash", "powershell", "shell", "execute")
-WRITE_TOOLS = {"edit", "create", "write", "multiedit", "str_replace_editor", "apply_patch", "str_replace"}
-PATH_KEYS = ("path", "file_path", "filePath", "filename", "file", "target_file")
+# Tool names differ by host. Copilot CLI, and an IDE session whose target is Copilot, send the
+# CLI's names (bash, edit, create, str_replace, insert, apply_patch, ...). VS Code's older Local
+# sessions and JetBrains send the longer ones (run_in_terminal, replace_string_in_file, ...).
+SHELL_WORDS = ("bash", "powershell", "shell", "execute", "terminal")
+# Tools that run a command held somewhere inside their arguments: the whole input is checked.
+TASK_TOOLS = {"create_and_run_task"}
+WRITE_TOOLS = {"edit", "create", "write", "multiedit", "str_replace_editor", "apply_patch", "str_replace",
+               "insert", "git_apply_patch",
+               "replace_string_in_file", "multi_replace_string_in_file", "create_file", "insert_edit_into_file",
+               "edit_file", "edit_files", "write_file", "edit_notebook_file", "create_directory", "editfiles"}
+PATH_KEYS = ("path", "file_path", "filePath", "filename", "file", "target_file", "dirPath")
 
 _SEG = r"[^|;&\n]*"
 _PUSH = r"\bgit\b%s\bpush\b%s" % (_SEG, _SEG)
@@ -42,7 +50,7 @@ DANGEROUS = [
     ("publish", r"\b(gradlew?|mvnw?)\b%s(?<![\w.=-])(publish(?!ToMavenLocal)\w*|deploy|release)(?![\w.=-])" % _SEG),
     ("secret access", r"\bgh\s+(auth\s+token|secret)\b"),
     ("overriding a gate, accepting a slice, answering a decision or changing the kit",
-     r"\bdevgent(\.cmd)?[\"']?\s+(override|update|install|answer|slice\s+accept)\b"),
+     r"\bdevgent(\.cmd)?[\"']?\s+(override|update|install|models|answer|slice\s+accept)\b"),
     ("opening onboarding", r"\bdevgent(\.cmd)?[\"']?\s+onboard\b(?!\s+--report\s*$)"),
     ("reopening an accepted slice", r"\bdevgent(\.cmd)?[\"']?\s+slice\b%s--reopen\b" % _SEG),
     ("writing a human-only log entry",
@@ -108,10 +116,15 @@ def _args(payload):
 
 
 def write_paths(args, raw):
-    paths = [args[k] for k in PATH_KEYS if isinstance(args.get(k), str)]
+    direct = [args[k] for k in PATH_KEYS if isinstance(args.get(k), str)]
+    paths = list(direct)
+    for items in args.values():  # several edits in one call, each naming its file
+        for item in items if isinstance(items, list) else []:
+            if isinstance(item, dict):
+                paths += [item[k] for k in PATH_KEYS if isinstance(item.get(k), str)]
     # Patch headers name the targets only when the tool gives no path argument;
     # otherwise a diff quoted inside a document would look like a write.
-    for value in ([] if paths else list(args.values()) + [raw]):
+    for value in ([] if direct else list(args.values()) + [raw]):
         if isinstance(value, str) and ("*** " in value or "+++ " in value):
             paths += re.findall(r"^\*\*\* (?:Add|Update|Delete) File: (.+?)\s*$", value, flags=re.M)
             paths += re.findall(r"^\*\*\* Move to: (.+?)\s*$", value, flags=re.M)
@@ -212,6 +225,12 @@ def check_write(root, settings, rel, raw, role, approval=tk.plan_approval, waive
         deny("dangerous-action", "blocked: %s looks like a credential file" % rel)
     if rel == ".git" or rel.startswith(".git/"):
         deny("dangerous-action", "blocked: agents do not write inside .git")
+    if settings.is_scratch(rel):
+        try:
+            tk.git_exclude(root, "/%s/" % settings.scratch_dir, "scratch files; never commit them")
+        except (tk.GitError, OSError):
+            pass
+        return  # nobody's product: no ticket, no role rule
     owner = settings.ticket_of(rel)
     ticket_file = rel.rsplit("/", 1)[-1] if owner else None
 
@@ -327,7 +346,9 @@ def pre_tool_use(payload):
 
     paths = []
     try:
-        if any(word in tool for word in SHELL_WORDS):
+        if tool in TASK_TOOLS:
+            check_shell(raw, settings, root, cwd)
+        elif any(word in tool for word in SHELL_WORDS):
             check_shell(str(args.get("command") or args.get("input") or raw), settings, root, cwd)
         elif tool not in WRITE_TOOLS or (tool == "str_replace_editor" and args.get("command") == "view"):
             # every other tool (view, grep, glob, ...): no credential files as targets
@@ -361,11 +382,17 @@ def pre_tool_use(payload):
         record = _context(root, settings, payload)
         record.update(event="denied", gate=deny.gate, paths=paths)
         _audit(root, record)
-        return {
-            "permissionDecision": "deny",
-            "permissionDecisionReason": "[devgent:%s] %s" % (deny.gate, deny.reason),
-        }
+        return _deny(payload, "[devgent:%s] %s" % (deny.gate, deny.reason))
     return None
+
+
+def _deny(payload, reason):
+    """The decision to print. A host that sent snake_case input (an event registered as
+    `PreToolUse`) reads the nested form; Copilot CLI and the IDEs read the top-level one."""
+    decision = {"permissionDecision": "deny", "permissionDecisionReason": reason}
+    if isinstance(payload, dict) and payload.get("hook_event_name"):
+        decision["hookSpecificOutput"] = dict(decision, hookEventName=payload["hook_event_name"])
+    return decision
 
 
 def _record_override(root, settings, gate, reason):
@@ -399,17 +426,15 @@ def post_tool_use(payload, failed=False):
 
 def main(event):
     if event == "pre":
+        payload = None
         try:
             payload = json.load(sys.stdin)
             if not isinstance(payload, dict):
                 raise ValueError("hook input is not a JSON object")
             decision = pre_tool_use(payload)
         except Exception as exc:  # fail closed, with a reason the agent can read
-            decision = {
-                "permissionDecision": "deny",
-                "permissionDecisionReason": "[devgent:hook-error] %s: %s. Run `./devgent doctor`."
-                                            % (type(exc).__name__, exc),
-            }
+            decision = _deny(payload, "[devgent:hook-error] %s: %s. Run `./devgent doctor`."
+                             % (type(exc).__name__, exc))
         if decision:
             print(json.dumps(decision))
         return 0

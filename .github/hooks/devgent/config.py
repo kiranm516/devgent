@@ -16,18 +16,27 @@ SUPPORTED_VERSION = 1
 # a missing rule set would silently remove every tier floor.
 DEFAULTS = {
     "artifact_root": "docs/agent-work",
-    "slice": {"max_production_lines": 100, "production_paths": ["**/src/main/**"]},
+    "slice": {"max_production_lines": 100, "production_paths": ["**/src/main/**"],
+              "test_paths": ["**/src/test/**"]},
     "review": {"max_plan_objections": 5, "max_fix_rounds": 2},
     "investigation": {"dir": ".investigations", "source": "manual"},
+    "ai_share": {"trailer": "AI-Codegen: true"},
+    "scratch": {"dir": ".scratch"},
+    "tracker": {"source": "manual"},
 }
 LOG_SOURCES = ("manual", "dynatrace-mcp")
+TICKET_SOURCES = ("manual", "atlassian-mcp")
+# The kit's agents: the names `models` may set a model for.
+ROLES = ("scout", "architect", "implementer", "reviewer", "investigator", "onboarder")
 CORRELATION_KEYS = ("name", "field", "pattern", "header", "example")
 # Every key the kit reads; None means the value is not a map with fixed keys.
 KNOWN = {
     "version": None, "artifact_root": None, "production_hosts": None, "tier_rules": None, "wip": None,
     "worktrees": ("dir",),
-    "slice": ("max_production_lines", "production_paths"),
+    "slice": ("max_production_lines", "production_paths", "test_paths"),
     "review": ("max_plan_objections", "max_fix_rounds"),
+    "ai_share": ("trailer", "source_trailer"), "pr": ("labels",), "models": ROLES, "scratch": ("dir",),
+    "tracker": ("source", "acceptance_field"),
     "investigation": ("dir", "source", "timezone", "correlation", "app_packages", "redact"),
 }
 
@@ -229,6 +238,22 @@ class Settings:
             self.artifact_root = str(data["artifact_root"]).strip("/")
             self.slice_cap = int(data["slice"]["max_production_lines"])
             self.production_paths = data["slice"]["production_paths"]
+            self.test_paths = data["slice"]["test_paths"]
+            # the commit trailer that marks a commit an agent wrote, as (key, value)
+            key, _, value = str(data["ai_share"]["trailer"]).partition(":")
+            self.ai_trailer = (key.strip(), value.strip())
+            # an optional second line agents add, e.g. which tool or mode wrote the commit
+            key, _, value = str(data["ai_share"].get("source_trailer") or "").partition(":")
+            self.ai_source = (key.strip(), value.strip()) if key.strip() else None
+            pr, models, tracker = data.get("pr") or {}, data.get("models") or {}, data["tracker"]
+            if not isinstance(pr, dict) or not isinstance(models, dict):
+                raise TypeError("pr and models must be maps")
+            self.pr_labels = pr.get("labels") or []
+            self.models = {role: str(model).strip() for role, model in models.items()
+                           if role in ROLES and model is not None and str(model).strip()}
+            self.ticket_source = tracker["source"]
+            self.scratch_dir = str(data["scratch"]["dir"]).strip().rstrip("/")
+            self.acceptance_field = str(tracker.get("acceptance_field") or "").strip() or None
             self.max_objections = int(data["review"]["max_plan_objections"])
             self.max_fix_rounds = int(data["review"]["max_fix_rounds"])
             self.wip = dict(data.get("wip") or {})
@@ -253,7 +278,24 @@ class Settings:
         except (TypeError, ValueError) as exc:
             raise ConfigError("invalid %s: %r" % (SETTINGS_PATH, exc))
         _strings("slice.production_paths", self.production_paths)
+        _strings("slice.test_paths", self.test_paths)
+        _strings("pr.labels", self.pr_labels)
         _strings("production_hosts", self.production_hosts)
+        for name, pair in (("trailer", self.ai_trailer), ("source_trailer", self.ai_source)):
+            if pair and (not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", pair[0]) or not pair[1]):
+                raise ConfigError("ai_share.%s must be a commit trailer such as \"AI-Codegen: true\"" % name)
+        if self.ai_source and re.search(r"[{}]", self.ai_source[1].replace("{agent}", "")):
+            raise ConfigError("ai_share.source_trailer: the only placeholder is {agent}")
+        if self.ai_source and self.ai_source[0].lower() == self.ai_trailer[0].lower():
+            raise ConfigError("ai_share.source_trailer needs a key of its own, e.g. AI-Codegen-Source")
+        for role, model in self.models.items():
+            if not re.fullmatch(r"[\w .:()/-]+", model) or ": " in model or model.endswith(":"):
+                raise ConfigError("models.%s must be a model name on one line" % role)
+        for label in self.pr_labels:  # they are printed inside a shell command
+            if not re.fullmatch(r"[\w .:/-]+", label):
+                raise ConfigError("pr.labels: %r may hold only letters, digits, spaces and . : / - _" % label)
+        if self.ticket_source not in TICKET_SOURCES:
+            raise ConfigError("tracker.source must be one of %s" % ", ".join(TICKET_SOURCES))
         for rule in self.tier_rules:
             if not isinstance(rule, dict) or rule.get("min_tier") not in TIERS or not rule.get("name"):
                 raise ConfigError("invalid tier rule: %r" % (rule,))
@@ -264,6 +306,13 @@ class Settings:
                 raise ConfigError("new_files_only in tier rule %s must be true or false" % rule["name"])
 
         self._check_investigation()
+        # One hidden top-level folder: it can then never contain a ticket, source or kit folder.
+        taken = [self.artifact_root, self.investigation_dir]
+        if not re.fullmatch(r"\.[A-Za-z0-9][\w-]*", self.scratch_dir) or self.scratch_dir in (".git", ".github") \
+                or any(t == self.scratch_dir or t.startswith(self.scratch_dir + "/") for t in taken) \
+                or self.is_production(self.scratch_dir + "/x") or matches(self.scratch_dir + "/x", self.test_paths):
+            raise ConfigError("scratch.dir must be one hidden folder at the top of the repository, "
+                              "used for nothing else, e.g. .scratch")
 
     def _check_investigation(self):
         self.investigation_dir = self.investigation_dir.rstrip("/")
@@ -319,8 +368,22 @@ class Settings:
         inside = self.investigation_of(path + "/x")
         return inside is not None and path.count("/") == self.investigation_dir.count("/") + 1
 
+    def ai_trailers(self, agent="<your agent name>"):
+        """The trailer lines an agent ends its commits with. `{agent}` in the source
+        trailer stands for the name of the agent that writes the commit."""
+        return [("%s: %s" % pair).replace("{agent}", agent) for pair in (self.ai_trailer, self.ai_source) if pair]
+
+    def is_scratch(self, path):
+        """True inside the scratch folder: notes and reports that are never committed."""
+        return path.startswith(self.scratch_dir + "/")
+
     def is_production(self, path):
         return matches(path, self.production_paths)
+
+    def is_test(self, path):
+        """Test code. A path that is also production code is production: a folder named
+        src/test inside src/main must not escape the tier floor or the slice cap."""
+        return matches(path, self.test_paths) and not self.is_production(path)
 
     def ticket_of(self, path):
         """Ticket id if `path` is inside a ticket's artifact folder, else None."""
@@ -333,13 +396,16 @@ class Settings:
         return parts[0]
 
     def tier_floor(self, changes, breaking_api_change=False):
-        """Minimum tier for `changes`, an iterable of (path, is_new_file).
+        """Minimum tier for `changes`, an iterable of (path, is_new_file) or
+        (path, is_new_file, is_deleted).
 
         Returns (tier, reasons); reasons name the rule and path that set it.
         """
         floor, reasons = "T0", []
-        for path, is_new in changes:
-            if self.ticket_of(path):
+        for path, is_new, *more in changes:
+            # Adding or changing test code cannot change production behaviour, and the reviewer
+            # still reads it. Deleting a test file removes a safeguard, so it keeps the floor.
+            if self.ticket_of(path) or self.is_test(path) and not (more and more[0]):
                 continue
             for rule in self.tier_rules:
                 if rule.get("new_files_only") and not is_new:

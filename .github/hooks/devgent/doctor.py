@@ -90,6 +90,14 @@ class Doctor:
                 self.add(WARN, "artifact_root is %s, but the templates, agent files and CODEOWNERS use %s"
                          % (loaded.artifact_root, config.DEFAULTS["artifact_root"]),
                          "set `artifact_root: %s`; another folder is not supported" % config.DEFAULTS["artifact_root"])
+        if loaded and install.read_manifest(self.root) and install.models_pending(self.root, loaded.models):
+            self.add(WARN, "the agent files' model lines differ from the `models` setting: %s"
+                     % ", ".join(install.models_pending(self.root, loaded.models)),
+                     "run `./devgent models` to write the setting into them; a model set by hand in an agent "
+                     "file belongs in the setting")
+        if loaded and loaded.ticket_source == "atlassian-mcp":
+            self.add(INFO, "tracker.source is atlassian-mcp: configure the Atlassian MCP server in Copilot "
+                           "under the name `atlassian`; the scout only reads tickets through it")
         if loaded and not loaded.production_hosts:
             self.add(WARN, "production_hosts is empty, so no production endpoint is blocked",
                      "list your production host names in %s" % config.SETTINGS_PATH)
@@ -133,7 +141,8 @@ class Doctor:
             self.add(OK, "%s is filled in" % path)
         if len(text) > onboard.LARGE_CHARS:
             self.add(INFO, "%s is %d characters, sent with every Copilot request; the onboarder can propose "
-                           "a split into path-specific instructions, skills and docs" % (path, len(text)))
+                           "a split into path-specific instructions, skills and docs; `./devgent context` measures "
+                           "before and after" % (path, len(text)))
 
     def investigation(self, settings):
         """Optional setup for investigating reported issues from logs. Only notes: a repository
@@ -254,6 +263,22 @@ class Doctor:
             self.add(INFO, "classic branch protection is visible only to admins; this reads rulesets only, "
                      "so a setting made there is missed", "ask a repository admin to run `./devgent doctor`")
 
+    def labels(self, settings):
+        """The pull request labels the settings ask for exist: `gh pr create --label` fails otherwise."""
+        if not settings.pr_labels:
+            return
+        self.section = "GitHub"
+        code, out, _ = self._run(["gh", "label", "list", "--limit", "1000", "--json", "name"])
+        if code != 0:
+            return  # no GitHub remote: `github` has said so
+        have = {l["name"].lower() for l in json.loads(out)}
+        for label in settings.pr_labels:
+            if label.lower() in have:
+                self.add(OK, "label `%s` exists" % label)
+            else:
+                self.add(WARN, "label `%s` (pr.labels) does not exist, so `gh pr create --label` fails" % label,
+                         "run `gh label create \"%s\"`" % label)
+
     def _protection(self, repo, branch):
         """Merged view of classic branch protection and rulesets."""
         found = {"reviews": 0, "dismiss_stale": False, "checks": set(), "no_force_push": False,
@@ -342,6 +367,8 @@ class Doctor:
         self.hook()
         if self.tools():
             self.github()
+            if settings:
+                self.labels(settings)
         elif not self.offline:
             self.section = "GitHub"
             self.add(WARN, "branch protection not checked (gh is unavailable)")

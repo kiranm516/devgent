@@ -2,7 +2,7 @@
 
 A plan-first workflow for AI coding agents on Java / Spring Boot REST services, driven from GitHub
 Copilot CLI. Every ticket follows one path: triage, plan, human-answered decisions, small slices,
-independent review, human-approved diff. A Copilot CLI hook, a CI job and branch protection enforce
+independent review, human-approved diff. A Copilot hook, a CI job and branch protection enforce
 it; prompts only guide.
 
 This repository is the kit. You install it into each service repository and update it from here.
@@ -138,11 +138,11 @@ It checks, and gives a fix for each problem:
 | Area | What it checks |
 | --- | --- |
 | Kit | installed version, shared files missing or edited locally, newer version available |
-| Configuration | settings file loads, conventions have the `## Commands` and `## Commits` sections and no TODOs (and a note if the file is large), CODEOWNERS has real owners |
+| Configuration | settings file loads, the `models` setting is in the agent files, conventions have the `## Commands` and `## Commits` sections and no TODOs (and a note if the file is large), CODEOWNERS has real owners |
 | Investigations (optional) | correlation id, application packages and log time zone are set; the conventions have an `## Observability` section. Notes only, never a warning |
 | Local hook | runs the registered hook with a test force push and expects it to be blocked |
 | Developer machine | Python version, Copilot CLI, `gh` installed and logged in |
-| GitHub | default branch requires a PR with an approval, makes new commits need a fresh approval (dismiss stale approvals, require approval of the last push, or the ruleset's extra approval for unattributed changes), requires `gates` (as a status check, or through a required-workflows rule that lists `agent-gates.yml`), blocks force pushes |
+| GitHub | default branch requires a PR with an approval, makes new commits need a fresh approval (dismiss stale approvals, require approval of the last push, or the ruleset's extra approval for unattributed changes), requires `gates` (as a status check, or through a required-workflows rule that lists `agent-gates.yml`), blocks force pushes; the labels in `pr.labels` exist |
 | Current ticket | this checkout's ticket folder is well formed |
 
 It exits non-zero when there is a problem, so it can run in a setup script. Branch protection gaps fail only for a repository admin, who can fix them; for anyone else they are warnings that say what the gap allows and that an admin has to close it. `--offline` skips the checks that need the network.
@@ -152,7 +152,7 @@ It exits non-zero when there is a problem, so it can run in a setup script. Bran
 | | Files | On update |
 | --- | --- | --- |
 | **Shared** (the kit) | `devgent`, `devgent.cmd`, `.github/hooks/devgent.json`, `.github/hooks/devgent/`, the six agents in `.github/agents/`, the six skills in `.github/skills/`, `.github/workflows/agent-gates.yml`, `docs/agent-work/_templates/` (it holds the conventions template too), `AGENTS.md` | Replaced. Do not edit them in a service repository; change them here. |
-| **Yours** (per repository) | `.github/devgent.yml` (slice cap, WIP limits, tier path rules, worktree location), `.github/copilot-instructions.md` (conventions), `.github/CODEOWNERS` | Created on first install, then never touched |
+| **Yours** (per repository) | `.github/devgent.yml` (slice cap, WIP limits, tier path rules, worktree location, scratch folder, AI trailer, pull request labels, models, ticket source), `.github/copilot-instructions.md` (conventions), `.github/CODEOWNERS` | Created on first install, then never touched |
 | **Yours** (per ticket) | `docs/agent-work/<ticket-id>/` | Never touched |
 | **Yours** (per investigation, local only) | `.investigations/<id>/` | Never touched, never committed |
 | **Yours** (local only) | `.devgent-backup/`, copies `./devgent onboard` made of your conventions file | Never touched, never committed; delete it once onboarding is merged |
@@ -192,7 +192,7 @@ linters, and one-line conventions go in `.github/copilot-instructions.md`.
 
 Everything goes through `./devgent` (`devgent` on Windows). When in doubt, run `./devgent status`:
 it shows where the ticket stands and the next command to run. [docs/examples.md](docs/examples.md)
-walks through eleven use cases with a complete sample plan.
+walks through twelve use cases with a complete sample plan.
 
 Two humans and four agents take part in a ticket. The **driver** runs Copilot CLI and hands work to the agents
 by naming one in the prompt ("Use the scout agent to triage ABC-123"). The **approver** is a second
@@ -214,6 +214,7 @@ cd ../service-repo.worktrees/ABC-123     # driver: everything else runs inside t
 git add docs/agent-work && git commit    # driver: commit the plan; `check` and CI read commits
 ./devgent check                          # driver: the gates, as CI runs them
 gh pr create --draft --fill              # driver: put the plan in front of the approver
+                                         #   (`status` prints this with your `pr.labels`)
 ./devgent view --md | gh pr edit --body-file -   # driver: decisions and open items into the PR
 ./devgent view --open                    # approver: decisions, trace and what needs an answer
 ./devgent answer D-01 A                  # approver: then commit, push, approve the PR
@@ -244,13 +245,80 @@ gh pr ready                              # driver: the approver reviews the diff
 | `./devgent view [--open\|--md]` | `--md` prints a markdown summary for the pull request. Otherwise writes one HTML page for the ticket and prints its path: what is waiting for a human, the decisions, the plan's diagrams, the requirement-to-test trace, slices against the change map, and the review findings |
 | `./devgent answer D-01 A [note]` | Writes the approver's answer on that decision's `- Answer:` line in `plan.md` |
 | `./devgent override <gate> <reason>` | Records a human override in `log.md`. `slice-size:S-03` or `slice-paths:S-03` covers one slice only |
+| `./devgent share [--since <date>]` | How much of the changed production and test code came from commits an agent wrote. See [Measuring the agent share](#measuring-the-agent-share) |
+| `./devgent models` | Writes the `models` setting into the agent files' front matter. Install and update do the same |
+| `./devgent context [--base <ref>]` | Instruction text every request carries, per agent, in characters and estimated tokens; `--base` compares with another commit |
 
 - The branch name must contain the ticket id (or set `DEVGENT_TICKET`).
 - Any change to `plan.md` cancels its approval, answers included: commit the answers first, then approve.
 - A T0 ticket carries only a short task note in `plan.md`. The driver approves it and normal PR review covers the diff.
-- Agents may run `status`, `check`, `tier`, `view` and `slice review`. Starting a slice is the driver's step. The hook blocks agents from `override`, `answer`, `slice accept`, `slice start --reopen`, `update` and `install`.
+- Test code (`slice.test_paths`) sets no tier floor and does not count toward the slice cap, so adding tests to existing code is a T0 ticket whatever package it is in; deleting a test file still takes the tier of its path ([use case 12](docs/examples.md#12-tests-for-existing-code-t0)).
+- Agents may run `status`, `check`, `tier`, `view`, `share`, `context` and `slice review`. Starting a slice is the driver's step. The hook blocks agents from `override`, `answer`, `slice accept`, `slice start --reopen`, `update`, `install` and `models`.
 - Markdown is the record; the page from `view` is generated from it, lives under `.git/devgent/view/` and is never committed. Agents draw Mermaid diagrams in `plan.md` only when a trigger in the template applies. The page loads Mermaid from a CDN to draw them and shows their source when offline.
 - A decision is a `### D-01: question` block in `plan.md` with lettered options, a recommendation and its rationale. CI needs at least two options, a recommendation and the answer.
+
+### Measuring the agent share
+
+Agents end every commit they write with a trailer, `AI-Codegen: true` unless `ai_share.trailer`
+names another, and with a second line if `ai_share.source_trailer` sets one. `{agent}` in it becomes the name
+of the agent that wrote the commit: `AI-Codegen-Source: devgent {agent} (Agent Mode)` gives
+`AI-Codegen-Source: devgent implementer (Agent Mode)`. Only the first line decides what counts. `./devgent share` counts the changed lines (added plus deleted) of production and
+test code, and how many of them are in commits with the trailer:
+
+```bash
+./devgent share                      # this branch against the default branch
+./devgent share --since 2026-12-01   # every pull request merged since that date (asks GitHub)
+```
+
+```
+Agent share of 14 pull requests merged since 2026-12-01 (trailer `AI-Codegen: true`)
+              agent lines  all lines   share
+production            812       1040     78%
+tests                1310       1422     92%
+commits                41         53
+```
+
+The `gates` job prints the same table for each pull request in its summary. Both read the pull
+request's own commits, so a squash merge, which keeps no trailers on the default branch, does not
+lose the figure. What the number means: lines in commits an agent wrote inside this workflow. A
+developer who edits an agent's commit by hand, or uses Copilot outside the workflow, is not
+measured. Agree that definition before reporting it.
+
+### Models and context cost
+
+Set a model per agent in `models` in `.github/devgent.yml` and run `./devgent models`; the agent
+files are the kit's, so an edit made there by hand is lost on update. Each agent file names the
+class it needs: fast for the scout, mid-tier coding for the implementer, high reasoning for the
+architect and reviewer, with the reviewer from a different model family.
+
+`./devgent context` measures the instruction text every request carries, per agent, as
+characters and estimated tokens (characters / 4): the conventions file, `AGENTS.md`, instructions
+files that apply everywhere and the skill descriptions, plus each agent's own file. Skill bodies,
+path-specific instructions and prompt files are listed separately as loaded when used.
+`./devgent context --base <ref>` shows the same numbers at another commit and the change, so the
+"before" of a tidy-up is the commit before it:
+
+```
+Every request                                      chars  ~tokens  at a1b2c3d   change
+  AGENTS.md                                         3386      847        847       +0
+  .github/copilot-instructions.md                   3120      780      12050   -11270
+  skill descriptions (8)                            2710      678        522     +156
+  total                                             9216     2305      13419   -11114  (-83%)
+```
+
+It counts files, not requests: source files read, build output and the conversation are not in
+it, and it is not what you are billed.
+
+For tests, the `spring-boot-testing` skill limits what the implementer reads for one class (the
+class, its collaborators' signatures, one existing test as the pattern), and the slice report
+names the pattern test and the number of files read.
+
+What the kit does to keep requests small: the reviewer runs in a fresh session and never receives
+the implementation conversation; agents report a build's final lines and the failing tests'
+output, never the whole log; reports are 15 lines or fewer; template guidance comments are
+deleted once a section is filled; from round two the reviewer reads only the diff since its last
+round; skills load on demand; `doctor` notes a conventions file over 4,000 characters and the
+onboarder proposes a split.
 
 ### One worktree per ticket
 
@@ -266,6 +334,7 @@ cd ../orders.worktrees/ORD-142 && copilot     # one agent session per ticket
 - **Which commit they start from.** The HEAD of the checkout `start` runs in, like `git switch -c`. From the main checkout on `main` that is `main`; from inside another ticket's worktree the new branch stacks on that ticket, and `start` prints which.
 - **Joining a ticket.** If the branch `<ticket-id>` already exists locally or on `origin`, `start` checks it out into the worktree instead of creating one, and scaffolds the folder only if it is missing. That is how a colleague, the approver or a new machine picks a ticket up.
 - **Staying in one checkout.** `start --here` switches the current checkout to the new branch, as before. Running `start` on a branch that already names the ticket scaffolds in place.
+- **Scratch folder.** `.scratch/` (`scratch.dir`) takes notes, reports and throwaway files from any agent with no ticket; `./devgent start` and the hook's first write there add it to `.git/info/exclude`. Another ticket's worktree stays closed.
 - **Shared state.** The approval cache, the audit log and `view` pages live in the main checkout's `.git/devgent/`, shared by every worktree. The hook judges each write by the worktree it runs in; another ticket's worktree is outside the repository to it.
 - **Cleaning up.** After `DONE`, `./devgent status` prints the `git worktree remove` command. The branch stays until you delete it.
 
@@ -383,11 +452,16 @@ Only a human sets an override. Each names one gate and a reason, and is reviewed
 - **Approval cache.** A plan approval is cached locally for 10 minutes, so a withdrawn approval can take that long to register in the hook.
 - **Worktrees start clean.** A new worktree holds only tracked files: untracked `.env` files, IDE settings and build caches are not copied, so the first build in it starts from scratch. `git worktree` needs git 2.17 or newer for the `origin/<ticket-id>` shortcut; `doctor` does not check the git version.
 - **Role and model.** The CLI reports the agent only for subagents and never the model, so role limits apply only then, and the audit log's `model` is empty unless `COPILOT_MODEL` is set.
-- **Per-agent models.** The agent files leave `model` as a comment; whether the CLI honours it for subagents is unconfirmed.
+- **Per-agent models.** By GitHub's documentation Copilot CLI honours an agent file's `model:` for subagents too (display names such as `Claude Sonnet 4.5` are accepted), with three exceptions: a `--model` flag wins, a model your plan cannot use falls back to the session's, and when the session model is Auto every subagent inherits the session's model. Not tested by the kit.
+- **Agent share.** It counts lines in commits that carry the trailer. The trailer is an instruction to the agents, not a check: an agent that forgets it is undercounted, and a person can add it by hand. `--since` reads up to 500 pull requests merged into the default branch and says so when it stops there; a rebase merge that fast-forwards is undercounted. A renamed file counts as its full length twice.
+- **Ticket fetch.** `getJiraIssue` is the read tool of Atlassian's Rovo MCP server, and `atlassian/getJiraIssue` allows that one tool of a server configured under the name `atlassian`. Untested by the kit; with another server or name, keep `tracker.source: manual`.
+- **VS Code.** It reads `.github/hooks/*.json` in Copilot CLI's format. Use a trusted folder, leave `chat.useHooks` on, and set the chat's **Session Target** to **Copilot**: that session runs the same engine as the CLI, with the same tool names and input. The older Local target (to be removed in February 2027) sends other tool names, which the hook also knows (`replace_string_in_file`, `create_file`, `insert_edit_into_file`, `multi_replace_string_in_file`, `apply_patch`, `create_directory`, `run_in_terminal`, `create_and_run_task`), and never reports which agent is calling, so role limits do not apply there. Hooks are a preview feature. Untested by the kit.
+- **JetBrains.** Hooks are in preview since March 2026 and need the "Editor preview features" policy on Business and Enterprise plans. User reports, not documentation, say that plugin 1.21.1 reads the hook file but does not run it in Copilot-provider sessions, and that the older provider sends the same tool names as VS Code's Local target. Treat JetBrains as unenforced locally until the check below passes.
+- **Checking an IDE.** Ask the agent to edit a file with no ticket started. A refusal starting `[devgent:ticket]` means the hook works. If the edit goes through, the hook did not run or did not know the tool: look for the tool's name in `.git/devgent/audit.jsonl` and report it to the kit. **A write tool the hook does not know is let through**, and so is a hook that never ran; CI and branch protection apply whatever the host.
 - **Not machine-checked:** one plan awaiting approval per driver, that the tests a plan names exist in the diff, and breaking API changes (pass `--breaking-api-change` to `devgent check` in the workflow file, from your own detector).
 - **Investigations.** Redaction is by pattern: it misses names, addresses and anything it has no pattern for. The hook keeps agents out of `raw/` by the direct routes only; a repository-wide search may still reach it if the search tool ignores `.git/info/exclude`. Each export is read into memory (300 MB cap per file). The DQL templates follow Dynatrace's documentation but field names vary by tenant. MCP mode is untested.
 - **Onboarding.** The onboarder's own write limit relies on the CLI reporting its name, so it holds when the onboarder runs as a subagent; the onboarding window does not rely on it. While the window is open, any agent session may write the setup files, so keep it short and close it with `--done`. The onboarder's questions and split proposal are prompts, not checks: review the diff. Untested on a real team repository.
-- **Not built:** dynamic workflows, telemetry export, metrics reporting, calibration exercises.
+- **Not built:** dynamic workflows, telemetry export, billed token or cost metrics, calibration exercises.
 
 ## Working on the kit
 

@@ -23,6 +23,20 @@ and one named test before any code is written.
 - Anything you believe about another service: contract. A mocked downstream call proves your code
   handles the response you imagined; it does not prove the real contract is compatible.
 
+## What to read for one class
+
+Writing tests for one class, read in this order and stop when you can write the test:
+
+1. The class under test.
+2. Only the signatures of the collaborators it calls (constructor parameters and the methods
+   used), not their bodies.
+3. One existing test as the pattern: same package and level first, else the nearest package in
+   the module. Copy its structure: base class, annotations, fixtures and builders, naming,
+   assertion style. Do not read a second one.
+
+No test at that level anywhere: use the table above and the conventions' `## Tests` section, and
+say so. Needing a file beyond these is worth one line in the report saying why.
+
 ## Writing them
 
 - Name tests after the behaviour: `rejectsOrderWithoutCustomerId`, not `testCreate2`.
@@ -35,6 +49,19 @@ and one named test before any code is written.
   clock (inject a `Clock`) or shared mutable state.
 - Do not use an in-memory database to prove behaviour of a different production database.
 - Test data is synthetic. Never production data, real credentials or real customer identifiers.
+
+## Red first
+
+Run each new test before the code it proves exists, and report the result.
+
+- A test for **new or changed behaviour** must fail, and for the right reason: the assertion,
+  not a compile error or a missing bean. A test that passes before the change proves nothing.
+- A test that **pins existing behaviour** (written before a refactor, or for a class that had no
+  tests) must pass on the unchanged code. If it fails, you found a defect or misread the
+  behaviour: stop and report it; do not adjust the assertion until it passes.
+
+Before changing a class, run the tests it already has and note the result. A test that already
+fails is reported, not fixed in passing or deleted.
 
 ## Running
 

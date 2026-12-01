@@ -1,6 +1,6 @@
 ---
 name: log-investigation
-description: How to investigate a reported issue from logs without changing code - intake questions that narrow the search, Dynatrace DQL queries (summary first, then raw rows, then one request end to end), reading the redacted digest from `./devgent logs`, mapping stack traces to code, classifying the cause and writing the bug draft or note. Use for the investigator agent and whenever someone asks why an error happened from logs.
+description: How to investigate a reported issue from logs without changing code - narrowing questions, Dynatrace queries, the redacted digest, stack traces to code, the bug draft. Use for the investigator agent and whenever someone asks why an error happened from logs.
 ---
 
 # Log investigation

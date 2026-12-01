@@ -11,7 +11,13 @@ says what it is, why it waits, and what would bring it back. The implemented one
   authority) each appear in three or four files. Waits on: do Copilot subagents receive
   `AGENTS.md`, `copilot-instructions.md` and the skill descriptions? If they do not, the copies in
   the role files are doing the work. Test: ask a subagent to quote a line from `AGENTS.md`. The
-  saving is small (about 700 tokens a session), so this is about consistency.
+  saving is small (about 700 tokens a session), so this is about consistency. December 2026:
+  GitHub's custom-agent reference says a Copilot CLI subagent gets `AGENTS.md` and
+  `copilot-instructions.md` only when its agent file sets `include-custom-instructions: true`,
+  which the kit's agent files do not. So the copies in the role files are doing the work today.
+  Decide: set that key (each subagent then pays for both files on every request; measure with
+  `./devgent context`) and trim the copies, or keep the role files self-sufficient and say so.
+  Confirm on a real CLI first, with a marker string in `AGENTS.md` and no file read in the audit log.
 - **Tie the plan challenge to a plan version (P-18, the gate half).** Dispositioned objections
   satisfy `structure` for any later plan version, and the `plan_version` bump is prompt-only.
   Proposed: the reviewer records the plan version it challenged and the gate fails when the plan
@@ -30,7 +36,12 @@ says what it is, why it waits, and what would bring it back. The implemented one
   references in the prompts, `plan.required_sections`. Waits on: is a second stack, or non-REST
   Java, planned? If not, the README should say Spring REST only.
 - **Host adapter seam (P-28).** Split `hook.py` into normalize, policy and emit so a second
-  agent host can be added. Waits on a commitment to a second host.
+  agent host can be added. Waits on a commitment to a second host. December 2026: VS Code and
+  JetBrains turned out to read the same hook file as Copilot CLI, so the hook only gained their
+  tool names, taken from VS Code's source and user reports. Still open: confirm on a real IDE;
+  whether an unknown tool should be refused instead of let through (it would also refuse every
+  MCP tool); and VS Code's Local sessions answer a hook that cannot parse its input only in the
+  nested form, which the kit sends only when it could read the event name.
 
 ## No need seen yet
 
@@ -56,6 +67,11 @@ says what it is, why it waits, and what would bring it back. The implemented one
 - Streaming the log exports and an index for `logs show|grep|trace` (investigations). Each file
   is read whole (capped at 300 MB) and every command re-parses all of them. Bring back when a real
   export is too slow or too large.
+
+- Writing into another worktree of the same repository. The hook treats it as outside the
+  repository, by design: one session, one ticket. Bring back if drivers keep hitting it.
+- Enforcing the AI trailer. It is an instruction to the agents today; `slice review` could refuse
+  a slice commit without it. Waits on whether hand-written fix commits inside a slice are wanted.
 
 ## Dropped
 

@@ -59,6 +59,7 @@ def start(root, ticket_id, tier, here=False, path=None):
             tk.git(root, "switch", "-c", ticket_id)
             print("switched to new branch %s" % ticket_id)
         ci.new_ticket(root, ticket_id, tier)
+        tk.git_exclude(root, "/%s/" % settings.scratch_dir, "scratch files; never commit them")
         print("next: have the scout and architect fill %s/plan.md, then run `./devgent status`" % folder)
         return
 
@@ -252,14 +253,14 @@ def next_step(root, settings, ticket, plan, log, approval):
     if plan.tier == "T0":
         if errors:
             return "fill in the task note (%s)" % "; ".join(errors)
-        return "make the change, commit, and open a pull request for normal review"
+        return "make the change, commit, and open a pull request for normal review (`%s`)" % pr_create(settings, "")
     errors += tk.check_review_structure(ticket.read("review.md"), settings)
     if not approval[0]:
         if errors:
             return ("the plan is not ready for approval (%d issues; `./devgent check` lists them once "
                     "the ticket folder is committed). First: %s" % (len(errors), errors[0]))
-        return ("commit the plan, open a draft PR (`gh pr create --draft`) and ask the approver "
-                "for an approving review. Detail: %s" % approval[1])
+        return ("commit the plan, open a draft PR (`%s`) and ask the approver "
+                "for an approving review. Detail: %s" % (pr_create(settings), approval[1]))
     active, waiting = log.active_slices(), log.awaiting_review()
     if active:
         return ("the implementer is on %s. When its commit is in: `./devgent slice review %s`"
@@ -275,6 +276,11 @@ def next_step(root, settings, ticket, plan, log, approval):
     return ("run `./devgent check`, mark the PR ready and ask the approver to review the diff; "
             "after approval `./devgent state APPROVED`. If the reviewer left findings to fix: "
             "`./devgent slice start S-nn --reopen \"<finding ids>\"`, then the implementer")
+
+
+def pr_create(settings, draft=" --draft"):
+    """The command that opens the ticket's pull request, with the labels the settings ask for."""
+    return "gh pr create%s --fill%s" % (draft, "".join(' --label "%s"' % l for l in settings.pr_labels))
 
 
 def status(root):
@@ -295,6 +301,8 @@ def status(root):
     print("ticket        %s" % ticket.id)
     print("state         %s" % (log.state or "unknown (line 1 of log.md must be `state: ...`)"))
     print("tier          %s   plan version %s" % (plan and plan.tier, plan and plan.version))
+    print("ai trailer    %s on every commit an agent writes"
+          % " and ".join("`%s`" % line for line in settings.ai_trailers()))
     approval = (True, "not needed for T0")
     if plan and plan.tier in ("T1", "T2"):
         approval = tk.plan_approval(root, ticket)

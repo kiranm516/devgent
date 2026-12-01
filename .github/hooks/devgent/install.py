@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import tempfile
 
-from . import ticket as tk
+from . import config, ticket as tk
 
 MANIFEST = ".github/hooks/devgent/MANIFEST.json"
 AGENTS_MARKER = "devgent:agents-md"
@@ -51,8 +51,83 @@ REPO_OWNED = (
 REPO_OWNED_SOURCE = {".github/copilot-instructions.md": "docs/agent-work/_templates/copilot-instructions.md"}
 
 
+MODEL_LINE = re.compile(r"(?m)^#? ?model:.*$")
+MODEL_UNSET = "# model: <set per your Copilot plan>"
+FRONT_MATTER = re.compile(r"\A---\r?\n(.*?)^---\r?$", re.S | re.M)
+
+
 class InstallError(Exception):
     pass
+
+
+def _agent_path(role):
+    return ".github/agents/%s.agent.md" % role
+
+
+def _with_model(text, model):
+    """`text` of an agent file with its front matter's model line set, or back to the
+    comment when `model` is empty."""
+    found = FRONT_MATTER.match(text)
+    if not found:
+        return text
+    head = MODEL_LINE.sub(lambda m: "model: %s" % model if model else MODEL_UNSET, found.group(1), count=1)
+    return text[:found.start(1)] + head + text[found.end(1):]
+
+
+def models_pending(root, models):
+    """Roles whose agent file does not carry the model the settings name."""
+    out = []
+    for role in config.ROLES:
+        try:
+            with open(os.path.join(root, _agent_path(role)), encoding="utf-8") as fh:
+                text = fh.read()
+        except OSError:
+            continue
+        if _with_model(text, models.get(role)) != text:
+            out.append(role)
+    return out
+
+
+def apply_models(root, models):
+    """Write the `models` setting into the agent files. Returns the roles changed."""
+    changed = models_pending(root, models)
+    for role in changed:
+        path = os.path.join(root, _agent_path(role))
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(_with_model(text, models.get(role)))
+    return changed
+
+
+def set_models(root):
+    """`devgent models`: apply the setting in an installed repository and record the
+    new file hashes, so the agent files still count as unchanged."""
+    manifest = read_manifest(root)
+    if manifest is None:
+        raise InstallError("no install manifest here: `models` is for a repository the kit is installed in")
+    models = config.load_settings(root).models
+    edited = {rel for rel, _ in modified_shared_files(root)}
+    changed = apply_models(root, models)
+    for role in changed:
+        if _agent_path(role) not in edited:  # an agent file edited by hand stays reported as modified
+            manifest["files"][_agent_path(role)] = sha256(os.path.join(root, _agent_path(role)))
+    if changed:
+        _write_manifest(root, manifest)
+    for role in config.ROLES:
+        note = "   updated" if role in changed else ""
+        if _agent_path(role) in edited:
+            note += "   (this file was edited locally: `./devgent doctor`)"
+        elif models.get(role) and role in models_pending(root, models):
+            note = "   NOT written: the agent file has no model line"
+        print("%-13s %s%s" % (role, models.get(role) or "(the CLI's default)", note))
+    return changed
+
+
+def _write_manifest(root, manifest):
+    with open(os.path.join(root, MANIFEST), "w", encoding="utf-8") as fh:
+        json.dump(manifest, fh, indent=2, sort_keys=True)
+        fh.write("\n")
 
 
 def kit_root():
@@ -209,14 +284,20 @@ def install(target, kit=None, force=False):
     else:
         summary["agents_md"] = "kept"
 
+    # The repository's own model choices go back into the fresh agent files.
+    try:
+        models = config.load_settings(target).models
+    except config.ConfigError:
+        models = {}
+    for role in apply_models(target, models):
+        files[_agent_path(role)] = sha256(os.path.join(target, _agent_path(role)))
+
     source, commit, version = _origin(kit)
     manifest = {"version": version, "source": source, "commit": commit, "files": files}
     ref = os.environ.get("DEVGENT_KIT_REF")  # set by `update --ref`: the tag or branch to stay on
     if ref:
         manifest["ref"] = ref
-    with open(os.path.join(target, MANIFEST), "w", encoding="utf-8") as fh:
-        json.dump(manifest, fh, indent=2, sort_keys=True)
-        fh.write("\n")
+    _write_manifest(target, manifest)
 
     summary.update(
         target=target, version=version,

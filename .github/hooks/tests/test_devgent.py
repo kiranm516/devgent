@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import unittest
 
-from devgent import __main__ as cli, ci, config, doctor, flow, hook, install, logs, ticket as tk, view
+from devgent import __main__ as cli, ci, config, context, doctor, flow, hook, install, logs, share, ticket as tk, view
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
@@ -120,6 +120,55 @@ class ConfigTest(unittest.TestCase):
         with self.assertRaises(config.ConfigError):
             config.parse_yaml("a: 1\n   b: 2")
 
+    def test_share_label_model_and_tracker_settings(self):
+        with open(os.path.join(REPO, config.SETTINGS_PATH)) as fh:
+            good = fh.read()
+        real = config.load_settings(REPO, good)
+        self.assertEqual((real.ai_trailer, real.pr_labels, real.models, real.acceptance_field),
+                         (("AI-Codegen", "true"), [], {}, None))
+        tuned = config.load_settings(REPO, good
+                                     .replace('trailer: "AI-Codegen: true"', "trailer: Assisted-By: copilot")
+                                     .replace("source_trailer:", 'source_trailer: "AI-Codegen-Source: devgent {agent} (Agent Mode)"')
+                                     .replace("labels: []", "labels: [AI-Adoption]")
+                                     .replace("  reviewer:\n", "  reviewer: gpt-5 (preview)\n")
+                                     .replace("source: manual\n  # The Jira", "source: atlassian-mcp\n  # The Jira")
+                                     .replace("acceptance_field:", "acceptance_field: customfield_10175"))
+        self.assertEqual((tuned.ai_trailer, tuned.pr_labels, tuned.models),
+                         (("Assisted-By", "copilot"), ["AI-Adoption"], {"reviewer": "gpt-5 (preview)"}))
+        self.assertEqual((tuned.ticket_source, tuned.acceptance_field), ("atlassian-mcp", "customfield_10175"))
+        self.assertEqual(flow.pr_create(tuned), 'gh pr create --draft --fill --label "AI-Adoption"')
+        self.assertEqual(tuned.ai_trailers("implementer"),
+                         ["Assisted-By: copilot", "AI-Codegen-Source: devgent implementer (Agent Mode)"])
+        self.assertEqual(tuned.ai_trailers()[1], "AI-Codegen-Source: devgent <your agent name> (Agent Mode)")
+        self.assertEqual(real.ai_trailers(), ["AI-Codegen: true"])
+        for bad in (good.replace('trailer: "AI-Codegen: true"', "trailer: generated"),
+                    good.replace("source_trailer:", "source_trailer: Agent Mode"),
+                    good.replace("source_trailer:", 'source_trailer: "AI-Codegen-Source: {role}"'),
+                    good.replace("source_trailer:", 'source_trailer: "AI-Codegen: yes"'),
+                    good.replace("source: manual\n  # The Jira", "source: jira\n  # The Jira"),
+                    good.replace("labels: []", "labels: AI-Adoption"),
+                    good.replace("labels: []", "labels: ['a\" ; rm -rf x']"),
+                    good.replace("labels: []", "labels: ['$(id)']"),
+                    good.replace("  reviewer:\n", "  reviewer: 'a: b'\n"),
+                    good.replace("  reviewer:\n", "  reviewer: [a, b]\n")):
+            with self.assertRaises(config.ConfigError):
+                config.load_settings(REPO, bad)
+
+    def test_tier_rules_skip_test_code(self):
+        settings = config.load_settings(REPO)
+        test = "src/test/java/com/acme/security/TokenServiceTest.java"
+        self.assertEqual(settings.tier_floor([(test, True)])[0], "T0")
+        self.assertEqual(settings.tier_floor([(test.replace("/test/", "/main/"), True)])[0], "T2")
+        self.assertTrue(settings.is_test(test))
+        self.assertFalse(settings.is_production(test))
+        # deleting a test removes a safeguard: the path's floor applies again
+        self.assertEqual(settings.tier_floor([(test, False, True)])[0], "T2")
+        self.assertEqual(settings.tier_floor([(test, False, False)])[0], "T0")
+        # a folder named src/test inside production code is still production code
+        decoy = "src/main/java/com/acme/security/src/test/JwtFilter.java"
+        self.assertEqual(settings.tier_floor([(decoy, True)])[0], "T2")
+        self.assertEqual((settings.is_test(decoy), settings.is_production(decoy)), (False, True))
+
     def test_settings_mistakes_are_errors_not_silent(self):
         with open(os.path.join(REPO, config.SETTINGS_PATH)) as fh:
             good = fh.read()
@@ -177,8 +226,11 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual((sparse.slice_cap, sparse.artifact_root, sparse.max_fix_rounds), (100, "docs/agent-work", 2))
         self.assertEqual(sparse.production_paths, ["**/src/main/**"])
         self.assertEqual(sorted(sparse.defaulted), [
-            "artifact_root", "investigation.dir", "investigation.source", "review.max_fix_rounds",
-            "review.max_plan_objections", "slice.max_production_lines", "slice.production_paths"])
+            "ai_share.trailer", "artifact_root", "investigation.dir", "investigation.source",
+            "review.max_fix_rounds", "review.max_plan_objections", "scratch.dir",
+            "slice.max_production_lines", "slice.production_paths", "slice.test_paths", "tracker.source"])
+        self.assertEqual((sparse.ai_trailer, sparse.pr_labels, sparse.models, sparse.ticket_source),
+                         (("AI-Codegen", "true"), [], {}, "manual"))
         self.assertEqual(sorted(sparse.unknown), ["production_host", "slice.max_lines"])
         # a missing rule set would remove every tier floor, so it has no default
         with self.assertRaises(config.ConfigError) as ctx:
@@ -1232,6 +1284,186 @@ class RepoTest(unittest.TestCase):
         self.assertIn("[devgent:dangerous-action]", self.pre("create", {"path": ".git"}, cwd=wt))
 
 
+    # ---- other hosts, scratch ----------------------------------------------
+
+    def test_hook_knows_the_ide_tool_names(self):
+        # no ticket on this branch: every source write is refused, whatever the tool is called
+        for tool, args in (("replace_string_in_file", {"filePath": self.SRC, "oldString": "a", "newString": "b"}),
+                           ("create_file", {"filePath": os.path.join(self.root, self.SRC), "content": "x"}),
+                           ("insert_edit_into_file", {"filePath": self.SRC, "code": "x"}),
+                           ("multi_replace_string_in_file", {"replacements": [{"filePath": self.SRC}]}),
+                           ("create_directory", {"dirPath": "src/main/java/app/new"})):
+            self.assertIn("[devgent:ticket]", self.pre(tool, args), tool)
+        self.assertIn("[devgent:unknown-write]", self.pre("create_file", {"content": "x"}))
+        patch = "*** Begin Patch\n*** Update File: %s\n@@\n-a\n+b\n*** End Patch" % self.SRC
+        self.assertIn("[devgent:ticket]", self.pre("apply_patch", {"input": patch, "refs": [{"path": ".scratch/x"}]}))
+        self.assertIn("force push", self.pre("run_in_terminal", {"command": "git push --force origin main"}))
+        task = {"task": {"label": "x", "type": "shell", "command": "git push --force origin main"}}
+        self.assertIn("force push", self.pre("create_and_run_task", task))
+        self.assertIsNone(self.pre("create_and_run_task", {"task": {"command": "./gradlew check"}}))
+        for tool in ("insert", "git_apply_patch", "edit_files"):
+            self.assertIn("[devgent:ticket]", self.pre(tool, {"path": self.SRC}), tool)
+        # some hosts hand apply_patch its patch as a bare string, not as JSON
+        bare = hook.pre_tool_use({"toolName": "apply_patch", "cwd": self.root,
+                                  "toolArgs": "*** Begin Patch\n*** Add File: %s\n+x\n*** End Patch" % self.SRC})
+        self.assertIn("[devgent:ticket]", bare["permissionDecisionReason"])
+        # JetBrains sends "." as the working folder and no session id
+        os.chdir(self.root)
+        self.addCleanup(os.chdir, REPO)
+        dot = hook.pre_tool_use({"toolName": "create_file", "cwd": ".", "toolArgs": json.dumps({"filePath": self.SRC})})
+        self.assertIn("[devgent:ticket]", dot["permissionDecisionReason"])
+        self.assertIsNone(self.pre("run_in_terminal", {"command": "./gradlew test"}))
+        self.assertIsNone(self.pre("read_file", {"filePath": self.SRC}))
+        self.assertIn("credential", self.pre("read_file", {"filePath": ".env"}))
+
+    def test_hook_answers_a_snake_case_host_in_its_own_form(self):
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "create_file", "cwd": self.root,
+                   "tool_input": {"filePath": self.SRC, "content": "x"}}
+        decision = hook.pre_tool_use(payload)
+        self.assertEqual(decision["permissionDecision"], "deny")
+        nested = decision["hookSpecificOutput"]
+        self.assertEqual((nested["hookEventName"], nested["permissionDecision"]), ("PreToolUse", "deny"))
+        self.assertIn("[devgent:ticket]", nested["permissionDecisionReason"])
+        camel = hook.pre_tool_use({"toolName": "create", "cwd": self.root, "toolArgs": json.dumps({"path": self.SRC})})
+        self.assertNotIn("hookSpecificOutput", camel)
+
+    def test_scratch_folder_needs_no_ticket_and_stays_out_of_git(self):
+        self.assertIsNone(self.pre("create", {"path": ".scratch/report.html"}))
+        self.assertIsNone(self.pre("create", {"path": ".scratch/notes/a.md"}, agentName="reviewer"))
+        self.write(".scratch/report.html", "x")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertIn("credential", self.pre("create", {"path": ".scratch/.env"}))
+        self.assertIn("[devgent:ticket]", self.pre("create", {"path": ".scratchy/report.html"}))
+        with open(os.path.join(self.root, config.SETTINGS_PATH)) as fh:
+            good = fh.read()
+        for bad in ("src/main/java", ".github/x", "docs/agent-work", "../out", ".investigations", "docs", "src",
+                    ".github", ".git", ".scratch/deep"):
+            with self.assertRaises(config.ConfigError, msg=bad):
+                config.load_settings(self.root, good.replace("dir: .scratch", "dir: " + bad))
+
+    def test_ci_keeps_the_floor_for_a_deleted_test(self):
+        test = "src/test/java/app/security/TokenServiceTest.java"
+        self.git("checkout", "-q", "main")
+        self.write(test, "class TokenServiceTest {}\n")
+        self.commit("a test on main")
+        self.git("checkout", "-q", "-b", "ABC-1-tests")
+        self.ticket("T0")
+        self.write(test, "class TokenServiceTest { /* more cases */ }\n")
+        self.commit("more cases")
+        self.assertEqual(self.result()[0]["tier-floor"][0], ci.PASS)
+        os.remove(os.path.join(self.root, test))
+        self.commit("drop the test")
+        status, details = self.result()[0]["tier-floor"]
+        self.assertEqual(status, ci.FAIL)
+        self.assertIn("security-configuration", " ".join(details))
+
+    # ---- context -----------------------------------------------------------
+
+    def test_context_measures_what_every_request_carries(self):
+        conventions = ".github/copilot-instructions.md"
+        self.write(conventions, "c" * 8000)
+        self.write(".github/instructions/all.instructions.md", "---\napplyTo: \"**\"\n---\n" + "a" * 400)
+        self.write(".github/instructions/tests.instructions.md", "---\napplyTo: src/test/**\n---\n" + "t" * 900)
+        self.write(".github/skills/ours/SKILL.md", "---\nname: ours\ndescription: %s\n---\n%s" % ("d" * 96, "b" * 5000))
+        self.write(".github/prompts/big.prompt.md", "p" * 4000)
+        before = self.commit("a large conventions file")
+        found = context.measure(*context._reader(self.root))
+        always = {context._key(label): chars for label, chars, _ in found["always"]}
+        self.assertEqual(always[conventions], 8000)
+        self.assertIn(".github/instructions/all.instructions.md", always)
+        self.assertNotIn(".github/instructions/tests.instructions.md", always)
+        kit = context.measure(*context._reader(REPO))
+        kit_skills = [c for label, c, _ in kit["always"] if label.startswith(context.SKILLS)][0]
+        self.assertEqual(always[context.SKILLS], kit_skills + 100)  # the team's skill: name + description only
+        on_demand = {label: (chars, note) for label, chars, note in found["on_demand"]}
+        self.assertEqual(on_demand[".github/skills/ours/SKILL.md"], (5000, "skill body"))
+        self.assertEqual(on_demand[".github/instructions/tests.instructions.md"][1], "applyTo: src/test/**")
+        self.assertEqual(found["prompts"], [(".github/prompts/big.prompt.md", 4000)])
+        self.assertEqual(sorted(found["roles"]), sorted(config.ROLES))
+
+        self.write(conventions, "c" * 2000)  # the split: most of it moved to where it is loaded on demand
+        at_base = {label: chars for label, chars, _ in context.measure(*context._reader(self.root, before))["always"]}
+        self.assertEqual(at_base[conventions], 8000)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(context.report(self.root, before), 0)
+        text = out.getvalue()
+        self.assertRegex(text, r"copilot-instructions\.md\s+2000\s+500\s+2000\s+-1500")
+        self.assertRegex(text, r"total .*\(-\d+%\)")
+        self.assertIn("prompt files: 1, ~1000 tokens", text)
+        self.assertIn("not billed tokens", text)
+
+    def test_context_runs_in_a_bare_repository(self):
+        shutil.rmtree(os.path.join(self.root, ".github/skills"))
+        shutil.rmtree(os.path.join(self.root, ".github/agents"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(context.report(self.root), 0)
+        self.assertNotIn("Per role", out.getvalue())
+        with self.assertRaises(SystemExit):
+            context.report(self.root, "no-such-ref")
+
+    # ---- agent share -------------------------------------------------------
+
+    def test_share_counts_agent_lines_by_trailer(self):
+        test = "src/test/java/app/OrderServiceTest.java"
+        self.write(self.SRC, "a\nb\nc\n")
+        self.write(test, "t\n" * 5)
+        agent = self.commit("work\n\nSlice: S-01\nAI-Codegen: True")
+        self.write(self.SRC, "a\nb\nc\nd\n")
+        human = self.commit("by hand")
+        self.write("docs/notes.md", "not code\n")
+        self.commit("docs only\n\nAI-Codegen: true")
+        self.assertTrue(share.is_ai(self.root, self.settings, agent))
+        self.assertFalse(share.is_ai(self.root, self.settings, human))
+        totals = share.branch(self.root, self.settings, "main")
+        self.assertEqual(totals, {"production": [3, 4], "tests": [5, 5], "commits": [1, 2]})
+        text = share.text(totals, "Agent share", self.settings)
+        self.assertRegex(text, r"production\s+3\s+4\s+75%")
+        self.assertRegex(text, r"tests\s+5\s+5\s+100%")
+        self.assertIn("| production | 3 | 4 | 75% |", share.markdown(totals, self.settings))
+        self.assertIn("-", share.rows(share.count(self.root, self.settings, []))[0][3])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            os.chdir(self.root)
+            self.addCleanup(os.chdir, REPO)
+            self.assertEqual(cli.main(["share", "--base", "main"]), 0)
+        self.assertIn("Agent share of HEAD against main (trailer `AI-Codegen: true`)", out.getvalue())
+
+    def test_share_of_merged_pull_requests_reads_their_own_commits(self):
+        self.write(self.SRC, "a\nb\n")
+        first = self.commit("one\n\nAI-Codegen: true")
+        self.write(self.SRC, "a\nb\nc\n")
+        second = self.commit("two")
+        self.git("checkout", "-q", "main")  # the squash merge: one commit on main, no trailers
+        self.git("merge", "-q", "--squash", "ABC-1-orders")
+        squash = self.commit("ABC-1 (#7)")
+        self.git("checkout", "-q", "ABC-1-orders")
+        self.assertEqual(share.branch(self.root, self.settings, squash + "^", squash)["commits"], [0, 1])
+        asked = []
+
+        def gh(root, argv):
+            asked.append(argv)
+            return json.dumps([{"number": 7, "headRefOid": second, "mergeCommit": {"oid": squash}},
+                               {"number": 8, "headRefOid": second, "mergeCommit": {"oid": squash}},
+                               {"number": 9, "headRefOid": "0" * 40, "mergeCommit": {"oid": squash}}])
+        totals, pulls, notes = share.merged(self.root, self.settings, "2026-12-01", gh=gh)
+        self.assertEqual((totals["production"], totals["commits"], pulls), ([2, 3], [1, 2], 2))
+        self.assertIn("merged:>=2026-12-01", asked[0])
+        self.assertEqual(asked[0][-2:], ["--base", "main"])
+        self.assertIn("#9", notes[0])
+        self.assertIn("only the 3 most recent", share.merged(self.root, self.settings, "2026-12-01", limit=3, gh=gh)[2][1])
+
+    def test_status_names_the_trailer_and_agents_cannot_set_models(self):
+        self.ticket("T0")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            flow.status(self.root)
+        self.assertIn("ai trailer    `AI-Codegen: true`", out.getvalue())
+        self.assertIn("changing the kit", self.pre("bash", {"command": "./devgent models"}))
+        self.assertIsNone(self.pre("bash", {"command": "./devgent share"}))
+
+
 class DocsTest(unittest.TestCase):
     def test_docs_mention_worktrees_and_start_options(self):
         def read(rel):
@@ -1463,6 +1695,57 @@ class InstallTest(unittest.TestCase):
         self.assertNotEqual(self.read(".github/agents/reviewer.agent.md"), "edited locally")
         self.assertIn("no active ticket", run(self.target, "status").stdout)
         self.assertFalse(any("__pycache__" in d for d, _, _ in os.walk(self.target)))
+
+
+    def test_models_setting_is_written_into_the_agent_files_and_survives_an_update(self):
+        install.install(self.target, REPO)
+        reviewer = ".github/agents/reviewer.agent.md"
+        self.assertIn("\n# model: <set per your Copilot plan>\n", self.read(reviewer))
+        self.write(".github/devgent.yml", self.read(".github/devgent.yml").replace("  reviewer:\n", "  reviewer: gpt-5\n"))
+        results, _ = self.results()
+        self.assertEqual(results["the agent files' model lines differ from the `models` setting: reviewer"], doctor.WARN)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(install.set_models(self.target), ["reviewer"])
+        self.assertIn("\nmodel: gpt-5\n", self.read(reviewer))
+        self.assertTrue(self.read(reviewer).startswith("---\nname: reviewer\n"))
+        self.assertEqual(install.modified_shared_files(self.target), [])
+        self.assertEqual(install.models_pending(self.target, {"reviewer": "gpt-5"}), [])
+        # only the front matter is touched, and a hand-edited agent file stays reported
+        body = "---\nname: x\n# model: unset\n---\ntext\n---\nmodel: in the body\n"
+        self.assertEqual(install._with_model(body, "m1"), body.replace("# model: unset", "model: m1"))
+        self.assertEqual(install._with_model("no front matter\n---\nmodel: x\n---\n", "m1"),
+                         "no front matter\n---\nmodel: x\n---\n")
+        scout = ".github/agents/scout.agent.md"
+        self.write(scout, self.read(scout).replace("You never edit files", "You may edit files"))
+        self.write(".github/devgent.yml", self.read(".github/devgent.yml").replace("  scout:\n", "  scout: fast-1\n"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            install.set_models(self.target)
+        self.assertIn("\nmodel: fast-1\n", self.read(scout))
+        self.assertEqual(install.modified_shared_files(self.target), [(scout, "modified")])
+        install.install(self.target, REPO, force=True)
+        self.assertEqual(install.modified_shared_files(self.target), [])
+
+        again = install.install(self.target, REPO)  # fresh agent files get the model back
+        self.assertIn("\nmodel: gpt-5\n", self.read(reviewer))
+        self.assertNotIn(reviewer, again["updated"])
+        self.assertEqual(install.modified_shared_files(self.target), [])
+
+        self.write(".github/devgent.yml", self.read(".github/devgent.yml").replace("  reviewer: gpt-5\n", "  reviewer:\n"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            install.set_models(self.target)
+        self.assertIn("\n# model: <set per your Copilot plan>\n", self.read(reviewer))
+        with self.assertRaises(install.InstallError):
+            install.set_models(REPO)
+
+    def test_doctor_checks_the_pull_request_labels(self):
+        install.install(self.target, REPO)
+        self.write(".github/devgent.yml", self.read(".github/devgent.yml").replace("labels: []", "labels: [AI-Adoption, team]"))
+        d = doctor.Doctor(self.target)
+        d._run = lambda argv, **kw: (0, json.dumps([{"name": "ai-adoption"}]), "")
+        d.labels(config.load_settings(self.target))
+        found = {m: lvl for _, lvl, m, _ in d.results}
+        self.assertEqual(found["label `AI-Adoption` exists"], doctor.OK)
+        self.assertEqual(found["label `team` (pr.labels) does not exist, so `gh pr create --label` fails"], doctor.WARN)
 
 
 class DoctorGitHubTest(unittest.TestCase):

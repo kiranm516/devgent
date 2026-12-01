@@ -10,6 +10,51 @@ update never requires one unless this file says so.
 Settings: none required. `review.max_fix_rounds` is now enforced (it was guidance), and a plan
 already in flight must name every requirement on a slice's `Covers` line to pass `structure`.
 
+### Measuring, labels, models and ticket source
+
+- New: `./devgent share` reports how much of the changed production and test code came from
+  commits an agent wrote. Agents end their commits with the trailer in `ai_share.trailer`
+  (default `AI-Codegen: true`), plus the optional second line in `ai_share.source_trailer`, where `{agent}` becomes the
+  name of the agent that wrote the commit;
+  `./devgent status` prints them. `--since <date>` counts every pull
+  request merged since then, from the pull requests' own commits, so it works with squash merges.
+  The `gates` job adds the table to each pull request's summary.
+- New setting `pr.labels`: `status` adds the labels to the `gh pr create` command it suggests and
+  `doctor` checks that they exist.
+- New setting `models` and `./devgent models`: a model per agent, written into the agent files'
+  front matter and kept across updates. Agents cannot run it.
+- New setting `tracker`: with `source: atlassian-mcp` the scout fetches the ticket itself through
+  the Atlassian MCP server, read-only, including `tracker.acceptance_field`.
+- New setting `slice.test_paths` (default `**/src/test/**`). **Behaviour change:** test code no
+  longer sets a tier floor, so a ticket that only adds or changes tests can be T0 in any
+  package. Deleting a test file still takes the tier of its path (CI checks it). To keep
+  the old behaviour set `test_paths: []`. A path that is also under `production_paths` stays
+  production code.
+- `spring-boot-testing` skill: a "Red first" section. A test for new behaviour must fail before
+  the code exists; a test pinning existing behaviour must pass on the unchanged code. The
+  implementer runs a class's existing tests before changing it.
+- The reviewer's correctness pass checks that new code is reachable.
+- The hook recognises the file, terminal and task tools of VS Code and JetBrains agents, which
+  read the same `.github/hooks/devgent.json`, and answers a host that sends snake_case input in
+  the nested form it expects. In VS Code set the session target to Copilot. Untested on both;
+  the README's known limits say what is documented, what is reported and how to check.
+- New setting `scratch.dir` (default `.scratch`): agents may write notes and reports there with no
+  ticket, and the kit keeps the folder out of git. It must be one hidden top-level folder.
+- `AGENTS.md`: a rule to search narrow first, and where scratch files go.
+- New: `./devgent context` prints how much instruction text every request carries, per agent,
+  and `--base <ref>` compares it with another commit. Use it before and after splitting a large
+  conventions file or pruning prompts.
+- `spring-boot-testing` skill: a "What to read for one class" section (the class, its
+  collaborators' signatures, one existing test as the pattern). The implementer's slice report
+  names the pattern test and the number of files read.
+- Smaller context: the `log.md` template's comment lists only the lines written by hand, and the
+  `log-investigation` and `repo-onboarding` skill descriptions are shorter.
+- Settings: none required. To use them, copy the `ai_share`, `pr`, `models` and `tracker`
+  sections from the kit's `.github/devgent.yml`. `copilot-instructions.md` has a new line on the
+  AI trailer under `## Commits`; that file is yours, so copy it in.
+- Docs: README sections on the agent share and on models and context cost; use case 12 in
+  `docs/examples.md` (tests for existing code as a T0 ticket).
+
 ### Onboarding
 
 - New: `./devgent onboard` and the `onboarder` agent with the `repo-onboarding` skill. The agent

@@ -15,6 +15,7 @@ which command moves the ticket on. The service, ticket ids and class names are m
 - [9. Two tickets at once](#9-two-tickets-at-once)
 - [10. Investigating a reported issue](#10-investigating-a-reported-issue)
 - [11. Onboarding a repository that has its own conventions](#11-onboarding-a-repository-that-has-its-own-conventions)
+- [12. Tests for existing code (T0)](#12-tests-for-existing-code-t0)
 - [When a gate says no](#when-a-gate-says-no)
 
 ## The people and the agents
@@ -587,6 +588,45 @@ lines stay as written. `./devgent doctor` reports the conventions as filled in.
 
 **Finish (driver).** `git diff` to review, `./devgent onboard --done`, commit with the install and
 open the pull request. Once it is merged, `rm -r .devgent-backup`.
+
+## 12. Tests for existing code (T0)
+
+**Use it when** a class has too few tests and the ticket changes no production code. Test files
+set no tier floor, so this is T0 even for a class in `security/` or `client/`.
+
+```bash
+./devgent tier --paths src/test/java/com/acme/orders/security/TokenServiceTest.java   # path floor: T0
+./devgent start ORD-171 --tier T0
+cd ../orders.worktrees/ORD-171
+```
+
+The task note names the class, the behaviours to pin and the check:
+
+```markdown
+## Goal
+`TokenService` has no unit tests. Pin: an expired token is rejected, a token for another audience
+is rejected, a valid token yields the customer id. No production change.
+
+## Files
+`src/test/java/com/acme/orders/security/TokenServiceTest.java`
+
+## Checks
+`./gradlew test --tests '*TokenServiceTest'`, then `./gradlew pitest` on `TokenService` if configured
+```
+
+```bash
+# "Use the implementer agent on ORD-171: write the tests in the task note"
+```
+
+The implementer follows the `spring-boot-testing` skill. These tests pin existing behaviour, so
+each must pass on the unchanged code; one that fails is a defect to report, not an assertion to
+adjust. It commits with the AI trailer `./devgent status` prints, and normal PR review covers the
+diff. If a test shows the class is wrong, the fix is a separate ticket at the tier its path needs.
+
+```bash
+./devgent share     # tests: every line from the agent's commit
+gh pr create --fill --label "AI-Adoption"
+```
 
 ## When a gate says no
 
