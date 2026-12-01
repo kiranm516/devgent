@@ -98,9 +98,10 @@ def merged(root, settings, since, limit=500, gh=_gh):
         shas += [sha for sha in mine if sha not in shas]
     notes = []
     if skipped:
-        notes.append("not counted, their commits could not be fetched: %s" % ", ".join(skipped))
+        notes.append("not counted (no merge commit, or their commits could not be fetched from `origin`): %s"
+                     % ", ".join(skipped))
     if len(pulls) >= limit:
-        notes.append("only the %d most recent pull requests were read; use a later --since" % limit)
+        notes.append("the list stopped at %d pull requests and there may be more; use a later --since" % limit)
     return count(root, settings, shas), len(pulls) - len(skipped), notes
 
 

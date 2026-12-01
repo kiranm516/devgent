@@ -375,7 +375,7 @@ class Settings:
 
     def is_scratch(self, path):
         """True inside the scratch folder: notes and reports that are never committed."""
-        return path.startswith(self.scratch_dir + "/")
+        return path == self.scratch_dir or path.startswith(self.scratch_dir + "/")
 
     def is_production(self, path):
         return matches(path, self.production_paths)

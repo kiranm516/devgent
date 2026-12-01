@@ -7,6 +7,7 @@ same numbers at another commit, so the "before" is whatever git already holds.
 """
 import os
 import re
+import subprocess
 
 from . import onboard, ticket as tk
 
@@ -36,7 +37,12 @@ def _reader(root, ref=None):
             return sorted(out)
     else:
         def read(path):
-            return tk.git(root, "show", "%s:%s" % (ref, path), check=False) or None
+            # the file exactly as committed: no stripping, and decoded as the working tree's is
+            proc = subprocess.run(["git", "-C", root, "show", "%s:%s" % (ref, path)],
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            if proc.returncode != 0:
+                return None
+            return proc.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
 
         def listing(folder):
             return (tk.git(root, "ls-tree", "-r", "--name-only", ref, "--", folder, check=False) or "").splitlines()
@@ -48,8 +54,17 @@ def _front(text):
     found = FRONT_MATTER.match(text)
     if not found:
         return {}, 0
-    pairs = re.findall(r"(?m)^([A-Za-z][\w-]*):[ \t]*(.*?)[ \t]*$", found.group(1))
-    return {key: value.strip("\"'") for key, value in pairs}, found.end()
+    out, key = {}, None
+    for line in found.group(1).splitlines():
+        top = re.match(r"([A-Za-z][\w-]*):[ \t]*(.*?)[ \t]*$", line)
+        if top:
+            key, value = top.group(1), top.group(2)
+            out[key] = "" if value in (">", "|", ">-", "|-") else value.strip("\"'")
+        elif key and line.strip():  # a folded value or a list item, continued on the next lines
+            item = line.strip()
+            item = item[1:].strip() if item.startswith("-") else item
+            out[key] = (out[key] + ("," if line.strip().startswith("-") else " ") + item.strip("\"'")).strip(", ")
+    return out, found.end()
 
 
 def measure(read, listing):
@@ -88,23 +103,23 @@ def _key(label):
 
 
 def report(root, base=None):
-    now = measure(*_reader(root))
-    before = measure(*_reader(root, base)) if base else None
     if base and not tk.git(root, "rev-parse", "--verify", "--quiet", base + "^{commit}", check=False):
         raise SystemExit("unknown ref: %s" % base)
+    now = measure(*_reader(root))
+    before = measure(*_reader(root, base)) if base else None
     old = {_key(label): chars for label, chars, _ in before["always"]} if before else {}
     total = sum(chars for _, chars, _ in now["always"])
     old_total = sum(old.values())
 
     def row(label, chars, was, note=""):
-        line = "  %-46s %7d %8d" % (label[:46], chars, tokens(chars))
+        line = "  %-46s %7d %8d" % (label, chars, tokens(chars))
         if before is not None:
-            line += " %10d %+8d" % (tokens(was), tokens(chars) - tokens(was))
+            line += " %12d %+8d" % (tokens(was), tokens(chars) - tokens(was))
         return (line + ("   " + note if note else "")).rstrip()
 
     print("Static context per session (estimate: characters / 4; not billed tokens)\n")
     print("%-48s %7s %8s%s" % ("Every request", "chars", "~tokens",
-                               " %10s %8s" % ("at " + base[:7], "change") if base else ""))
+                               " %12s %8s" % ("at base", "change") if base else ""))
     for label, chars, note in now["always"]:
         print(row(label, chars, old.pop(_key(label), 0), note))
     for label, was in sorted(old.items()):  # gone since the base
@@ -118,18 +133,20 @@ def report(root, base=None):
         print("\nPer role, ~tokens (every request + the agent's own file)")
         was = before["roles"] if before else {}
         for name, chars in sorted(now["roles"].items(), key=lambda item: item[1]):
-            extra = "   (at %s: %d)" % (base[:7], tokens(old_total + was[name])) if name in was else ""
+            extra = "   (at base: %d)" % tokens(old_total + was[name]) if name in was else ""
             print("  %-14s %6d%s" % (name, tokens(total + chars), extra))
 
     print("\nLoaded when used (not in the totals), ~tokens")
     for label, chars, note in sorted(now["on_demand"], key=lambda item: -item[1])[:12]:
-        print("  %-46s %8d   %s" % (label[:46], tokens(chars), note))
+        print("  %-46s %8d   %s" % (label, tokens(chars), note))
     if now["prompts"]:
         largest = max(now["prompts"], key=lambda item: item[1])
         print("  prompt files: %d, ~%d tokens in all; largest ~%d (%s)"
               % (len(now["prompts"]), tokens(sum(c for _, c in now["prompts"])), tokens(largest[1]), largest[0]))
 
-    if now["always"]:
+    if base:
+        print("\nbase: %s" % base)
+    if total:
         label, chars, _ = max(now["always"], key=lambda item: item[1])
         print("\nLargest every-request item: %s, %d%% of the total.%s"
               % (label, round(100.0 * chars / total),

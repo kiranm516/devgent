@@ -21,7 +21,7 @@ from . import config, onboard, ticket as tk
 # CLI's names (bash, edit, create, str_replace, insert, apply_patch, ...). VS Code's older Local
 # sessions and JetBrains send the longer ones (run_in_terminal, replace_string_in_file, ...).
 SHELL_WORDS = ("bash", "powershell", "shell", "execute", "terminal")
-# Tools that run a command held somewhere inside their arguments: the whole input is checked.
+# Tools that run a command held somewhere inside their arguments, as `command` plus `args`.
 TASK_TOOLS = {"create_and_run_task"}
 WRITE_TOOLS = {"edit", "create", "write", "multiedit", "str_replace_editor", "apply_patch", "str_replace",
                "insert", "git_apply_patch",
@@ -113,6 +113,21 @@ def _args(payload):
             parsed = None
         return (parsed if isinstance(parsed, dict) else {}), raw
     return (raw if isinstance(raw, dict) else {}), json.dumps(raw)
+
+
+def _task_commands(value):
+    """Every command line inside a task definition: each `command`, joined with its `args`."""
+    out = []
+    if isinstance(value, dict):
+        if isinstance(value.get("command"), str):
+            more = value.get("args") if isinstance(value.get("args"), list) else []
+            out.append(" ".join([value["command"]] + [str(arg) for arg in more]))
+        for inner in value.values():
+            out += _task_commands(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            out += _task_commands(inner)
+    return out
 
 
 def write_paths(args, raw):
@@ -347,7 +362,8 @@ def pre_tool_use(payload):
     paths = []
     try:
         if tool in TASK_TOOLS:
-            check_shell(raw, settings, root, cwd)
+            for command in _task_commands(args) or [raw]:
+                check_shell(command, settings, root, cwd)
         elif any(word in tool for word in SHELL_WORDS):
             check_shell(str(args.get("command") or args.get("input") or raw), settings, root, cwd)
         elif tool not in WRITE_TOOLS or (tool == "str_replace_editor" and args.get("command") == "view"):

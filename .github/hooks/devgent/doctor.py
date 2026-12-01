@@ -95,6 +95,10 @@ class Doctor:
                      % ", ".join(install.models_pending(self.root, loaded.models)),
                      "run `./devgent models` to write the setting into them; a model set by hand in an agent "
                      "file belongs in the setting")
+        if loaded and install.read_manifest(self.root) and install.models_unwritable(self.root, loaded.models):
+            self.add(WARN, "`models` names a model for %s, but the agent file is missing or has no model line"
+                     % ", ".join(install.models_unwritable(self.root, loaded.models)),
+                     "run `./devgent update --force` to restore the agent files, then `./devgent models`")
         if loaded and loaded.ticket_source == "atlassian-mcp":
             self.add(INFO, "tracker.source is atlassian-mcp: configure the Atlassian MCP server in Copilot "
                            "under the name `atlassian`; the scout only reads tickets through it")

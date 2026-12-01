@@ -51,7 +51,7 @@ REPO_OWNED = (
 REPO_OWNED_SOURCE = {".github/copilot-instructions.md": "docs/agent-work/_templates/copilot-instructions.md"}
 
 
-MODEL_LINE = re.compile(r"(?m)^#? ?model:.*$")
+MODEL_LINE = re.compile(r"(?m)^#? ?model:[^\r\n]*")
 MODEL_UNSET = "# model: <set per your Copilot plan>"
 FRONT_MATTER = re.compile(r"\A---\r?\n(.*?)^---\r?$", re.S | re.M)
 
@@ -74,17 +74,34 @@ def _with_model(text, model):
     return text[:found.start(1)] + head + text[found.end(1):]
 
 
+def _agent_text(root, role):
+    """The agent file as it is on disk, line endings included, or None."""
+    try:
+        with open(os.path.join(root, _agent_path(role)), encoding="utf-8", newline="") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
 def models_pending(root, models):
     """Roles whose agent file does not carry the model the settings name."""
     out = []
     for role in config.ROLES:
-        try:
-            with open(os.path.join(root, _agent_path(role)), encoding="utf-8") as fh:
-                text = fh.read()
-        except OSError:
-            continue
-        if _with_model(text, models.get(role)) != text:
+        text = _agent_text(root, role)
+        if text is not None and _with_model(text, models.get(role)) != text:
             out.append(role)
+    return out
+
+
+def models_unwritable(root, models):
+    """Roles the settings name a model for whose agent file is missing or has no model line
+    in its front matter, so the model cannot be written."""
+    out = []
+    for role in config.ROLES:
+        if models.get(role):
+            found = FRONT_MATTER.match(_agent_text(root, role) or "")
+            if not found or not MODEL_LINE.search(found.group(1)):
+                out.append(role)
     return out
 
 
@@ -92,10 +109,8 @@ def apply_models(root, models):
     """Write the `models` setting into the agent files. Returns the roles changed."""
     changed = models_pending(root, models)
     for role in changed:
-        path = os.path.join(root, _agent_path(role))
-        with open(path, encoding="utf-8") as fh:
-            text = fh.read()
-        with open(path, "w", encoding="utf-8") as fh:
+        text = _agent_text(root, role)
+        with open(os.path.join(root, _agent_path(role)), "w", encoding="utf-8", newline="") as fh:
             fh.write(_with_model(text, models.get(role)))
     return changed
 
@@ -114,12 +129,13 @@ def set_models(root):
             manifest["files"][_agent_path(role)] = sha256(os.path.join(root, _agent_path(role)))
     if changed:
         _write_manifest(root, manifest)
+    unwritable = models_unwritable(root, models)
     for role in config.ROLES:
         note = "   updated" if role in changed else ""
-        if _agent_path(role) in edited:
+        if role in unwritable:
+            note = "   NOT written: the agent file is missing or has no model line (`./devgent update --force`)"
+        elif _agent_path(role) in edited:
             note += "   (this file was edited locally: `./devgent doctor`)"
-        elif models.get(role) and role in models_pending(root, models):
-            note = "   NOT written: the agent file has no model line"
         print("%-13s %s%s" % (role, models.get(role) or "(the CLI's default)", note))
     return changed
 
