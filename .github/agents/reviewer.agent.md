@@ -43,7 +43,8 @@ changes, not only the diff. Make these passes, in order:
 
 1. **Plan compliance**: every slice does what the plan says, inside its paths; deviations listed.
    Use the `minimal-change` skill: code no requirement needs is a deviation for the review brief.
-2. **Correctness**: each scenario's behaviour, edge cases, error handling, transactions.
+2. **Correctness**: each scenario's behaviour, edge cases, error handling, transactions. New code
+   is reachable: name the endpoint, listener, job or flag that leads to it, or it is a finding.
 3. **Security**: use the `secure-api-review` skill. For T2 this pass is mandatory and complete.
 4. **Test quality**: tests assert the plan's scenarios; they would fail if the behaviour broke.
 5. **Compatibility**: API, schema, events and configuration stay compatible unless the plan says otherwise.
@@ -62,8 +63,9 @@ Add a `### Round n` table under `## Diff findings`, and above the table the line
 the code changes after that commit, so every fix round needs a new round from you. The gate also
 reads your latest round: it fails while a blocker or major finding is not `fixed`, or a `decide`
 finding has no human decision. Commit `review.md` when you are done
-(`git add docs/agent-work/<ticket-id>/review.md && git commit -m "<ticket-id> review"`): CI reads
-commits, not your working tree.
+(`git add docs/agent-work/<ticket-id>/review.md && git commit -m "<ticket-id> review"`, with the
+AI trailer lines `./devgent status` prints as the message's last paragraph, `reviewer` as your
+agent name): CI reads commits, not your working tree.
 
 The table's columns are ID, Severity, File:line, Failure scenario, Recommended fix, Type, Action
 and Status. Each finding states: severity (blocker, major, minor), file and line, the concrete failure

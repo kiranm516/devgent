@@ -45,12 +45,12 @@ class Report:
 
 
 def _changes(root, base, head):
-    """[(path, is_new_file)] for the final diff. Deleting a file counts as touching it."""
+    """[(path, is_new_file, is_deleted)] for the final diff. Deleting a file counts as touching it."""
     out = tk.git(root, "diff", "--name-status", "--no-renames", "%s...%s" % (base, head))
     changes = []
     for line in out.splitlines():
         status, path = line.split("\t", 1)
-        changes.append((path, status == "A"))
+        changes.append((path, status == "A", status == "D"))
     return changes
 
 
@@ -240,7 +240,7 @@ def run(root, base, head="HEAD", breaking_api_change=False, ready=False):
 
     if plan.tier == "T0":
         report.skip("review", "T0 is covered by normal pull request review")
-    elif all(settings.ticket_of(path) for path, _ in changes):
+    elif all(settings.ticket_of(change[0]) for change in changes):
         report.skip("review", "nothing changed outside the ticket folder yet")
     elif not ready and log.state not in ("IN_REVIEW", "APPROVED", "DONE"):
         report.skip("review", "checked once the state is IN_REVIEW or the pull request is ready for review")

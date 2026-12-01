@@ -1,6 +1,6 @@
 ---
 name: repo-onboarding
-description: How to fill a repository's devgent setup from its code - where to find the stack, commands, layering, error handling, test style, correlation id and package names; how to merge with an existing copilot-instructions.md without losing the team's rules; and how to propose splitting a large instructions file into path-specific instructions, skills and docs. Use for the onboarder agent and whenever someone asks to set up or tidy Copilot instructions.
+description: How to fill a repository's devgent setup from its code, merge with an existing copilot-instructions.md without losing the team's rules, and propose splitting a large one. Use for the onboarder agent and whenever someone asks to set up or tidy Copilot instructions.
 ---
 
 # Repository onboarding

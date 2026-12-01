@@ -36,6 +36,13 @@ stop and report it; never look for a way around it.
 - **Raise, never lower.** Any agent may raise a tier; only a human lowers one.
 - **Plan mismatch = stop.** Log it; the architect revises; the plan is approved again.
 - No credentials, production customer data or sensitive payloads in prompts, logs or artifacts.
+- **Search narrow first.** A path you already know, then a file-name search, then a text search
+  inside one folder; ask before searching the whole repository twice. Read the lines you need,
+  not the file, and never repeat a search you already ran.
+- Every commit you write ends with the AI trailer lines `./devgent status` prints, copied
+  exactly, with your agent name where a line says `<your agent name>`.
+- Notes and reports nobody will commit go in the scratch folder (`.scratch/` unless
+  `.github/devgent.yml` names another). It needs no ticket.
 - Never edit your own instructions, skills, hooks or `.github/devgent.yml` unless the
   approved plan names those files (the onboarder's setup files are the exception above).
 

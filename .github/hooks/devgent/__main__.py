@@ -13,6 +13,8 @@ Every day
                                  (--md: a summary for the pull request, `gh pr edit --body-file -`)
   answer D-01 A [note]           write the approver's answer to a decision into plan.md
   override <gate> <reason>       record a human override of one gate (slice-size:S-03 for one slice)
+  share [--since 2026-12-01]     how much of the changed code agents wrote: this branch, or every
+                                 pull request merged since a date
 
 Investigate a reported issue from logs (no code change)
   investigate [<id>] [--title "<what was reported>"]
@@ -32,6 +34,9 @@ Setup
       --report                   only print the comparison (what the agent runs)
       --done                     close onboarding: setup files need a ticket again
   doctor                         find problems with this repository's setup
+  models                         write the `models` setting into the agent files
+  context [--base <ref>]         how much instruction text every request carries, per agent;
+                                 --base compares with another commit (before and after)
   update [--ref v1.2.0]          update the kit in this repository, optionally pinned to a tag
   install <target-repo>          install the kit into another repository
   version                        installed kit version
@@ -41,7 +46,7 @@ import os
 import subprocess
 import sys
 
-from . import ci, config, doctor, flow, hook, install, logs, onboard, ticket as tk, view
+from . import ci, config, context, doctor, flow, hook, install, logs, onboard, share, ticket as tk, view
 
 
 def _parser():
@@ -86,6 +91,14 @@ def _parser():
     p = sub.add_parser("override")
     p.add_argument("gate")
     p.add_argument("reason", nargs="+")
+    p = sub.add_parser("share")
+    p.add_argument("--since", metavar="DATE", help="count every pull request merged on or after YYYY-MM-DD "
+                                                   "(asks GitHub; default: this branch's commits)")
+    p.add_argument("--base", help="ref to compare with (default: the default branch)")
+    p.add_argument("--head", default="HEAD")
+    sub.add_parser("models")
+    p = sub.add_parser("context")
+    p.add_argument("--base", metavar="REF", help="also measure at this commit and show the change")
     p = sub.add_parser("investigate")
     p.add_argument("id", nargs="?", help="the bug or incident number, if there is one "
                                          "(default: inv-<date>-<words of the title, or 4 random characters>)")
@@ -169,6 +182,15 @@ def _update(root, args):
     return 1 if code else 0
 
 
+def _share(root, settings, base, head, summary=False):
+    totals = share.branch(root, settings, base, head)
+    print(("\n" if summary else "") + share.text(totals, "Agent share of %s against %s" % (head, base), settings))
+    path = os.environ.get("GITHUB_STEP_SUMMARY") if summary else None
+    if path:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write("\n" + share.markdown(totals, settings))
+
+
 def _logs(root, args):
     if args.logs_cmd == "digest":
         if args.around and (args.start or args.end):
@@ -225,6 +247,8 @@ def main(argv=None):
             return 0
         report = ci.run(root, base, args.head, args.breaking_api_change, args.ready)
         ci.publish(report)
+        if args.cmd == "ci":  # the pull request's own commits: a squash merge keeps no trailers
+            _share(root, ci.base_settings(root, base, args.head), base, args.head, summary=True)
         if args.cmd == "check" and args.head == "HEAD":
             settings = config.load_settings(root)
             if tk.git(root, "status", "--porcelain", "--", settings.artifact_root, check=False):
@@ -232,6 +256,23 @@ def main(argv=None):
                       "were not checked: commit the ticket folder and run it again. `./devgent status` reads "
                       "the working tree." % settings.artifact_root)
         return 1 if report.failed else 0
+    if args.cmd == "share":
+        settings = config.load_settings(root)
+        if args.since:
+            totals, pulls, notes = share.merged(root, settings, args.since)
+            print(share.text(totals, "Agent share of %d pull requests merged since %s" % (pulls, args.since), settings))
+            print("".join("note: %s\n" % n for n in notes), end="")
+            return 0
+        base = args.base or tk.default_base(root)
+        if not base:
+            raise SystemExit("no base ref found; pass --base")
+        _share(root, settings, base, args.head)
+        return 0
+    if args.cmd == "context":
+        return context.report(root, args.base)
+    if args.cmd == "models":
+        install.set_models(root)
+        return 0
     if args.cmd == "investigate":
         if args.list:
             logs.list_all(root)
@@ -263,7 +304,8 @@ def main(argv=None):
 def run():
     try:
         return main()
-    except (flow.FlowError, install.InstallError, config.ConfigError, tk.GitError, logs.LogError) as exc:
+    except (flow.FlowError, install.InstallError, config.ConfigError, tk.GitError, logs.LogError,
+            share.ShareError) as exc:
         print("error: %s" % exc, file=sys.stderr)
         return 1
 

@@ -24,6 +24,11 @@ slice:
   max_production_lines: 100
   production_paths:
     - "**/src/main/**"
+  # Test code: never counts toward the cap, and the tier path rules below skip it, so a
+  # ticket that only adds or changes tests can be T0 whatever package the tests are in.
+  # Deleting a test file still takes the tier of its path.
+  test_paths:
+    - "**/src/test/**"
 
 wip:
   # Recorded for the team; the code enforces one slice in progress or awaiting
@@ -34,6 +39,49 @@ wip:
 review:
   max_plan_objections: 5
   max_fix_rounds: 2   # review rounds after the first; one more fails the `review` gate
+
+# A folder for notes, reports and throwaway files: one hidden folder at the top of the
+# repository. Any agent may write here with no ticket; `./devgent start` and the hook keep
+# it out of git (in .git/info/exclude).
+scratch:
+  dir: .scratch
+
+# How much of the changed code agents wrote: `./devgent share`. A commit counts as an
+# agent's when it carries this trailer; the agents add it to every commit they write.
+# Use your organisation's trailer if it has one.
+ai_share:
+  trailer: "AI-Codegen: true"
+  # An optional second line the agents add under it, if your organisation records which
+  # agent wrote the commit. {agent} becomes the agent's name (implementer, reviewer, ...),
+  # e.g. "AI-Codegen-Source: devgent {agent} (Agent Mode)".
+  source_trailer:
+
+# Labels every ticket's pull request carries, e.g. [AI-Adoption]. `./devgent status` adds
+# them to the `gh pr create` command it suggests; `./devgent doctor` checks they exist.
+pr:
+  labels: []
+
+# The model each agent runs on, by the name your Copilot plan uses. `./devgent models`
+# writes these into the agent files (so does every install and update). Empty: the CLI's
+# default model. Use a different model family for the reviewer than for the architect and
+# implementer.
+models:
+  scout:
+  architect:
+  implementer:
+  reviewer:
+  investigator:
+  onboarder:
+
+# Where the scout gets the ticket from.
+# manual: the driver pastes the ticket text into the prompt.
+# atlassian-mcp: the scout fetches it through the Atlassian MCP server (configure the server
+# in your Copilot MCP settings under the name `atlassian`). Read-only: it never writes to Jira.
+tracker:
+  source: manual
+  # The Jira field that holds the acceptance criteria, if it is not in the description,
+  # e.g. customfield_10175.
+  acceptance_field:
 
 # Host names (substrings) agents may never call, e.g. "api.prod.example.com".
 production_hosts: []
