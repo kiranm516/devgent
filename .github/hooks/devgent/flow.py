@@ -88,6 +88,7 @@ def start(root, ticket_id, tier=None, here=False, path=None, paths=None):
             tk.git(root, "switch", "-c", ticket_id)
             print("switched to new branch %s" % ticket_id)
         ci.new_ticket(root, ticket_id, tier)
+        tk.Ticket(root, settings, ticket_id).append_log("ticket started, tier %s" % tier)
         print("next: have the scout and architect fill %s/plan.md, then run `./devgent status`" % folder)
         return
 
@@ -117,6 +118,7 @@ def start(root, ticket_id, tier=None, here=False, path=None, paths=None):
         print("%s is already there; nothing scaffolded" % folder)
     else:
         ci.new_ticket(dest, ticket_id, tier)
+        tk.Ticket(dest, settings, ticket_id).append_log("ticket started, tier %s" % tier)
     print("next: `cd %s`, have the scout and architect fill %s/plan.md, then run `./devgent status`"
           % (dest, folder))
 
@@ -496,6 +498,9 @@ def submit(root):
             print("\nnote: gates fail above. Before plan approval the approver's answers and dispositions "
                   "are expected to be open; anything else is yours to fix.")
         _confirm(operations)
+        if pr is None:  # the entry `./devgent stats` times the planning phase by
+            ticket.append_log("ticket sent: pull request opened%s" % (" for plan approval" if draft else ""))
+            _commit_record(root, ticket, plan, "ticket record")
         if push:
             _run(root, ["git", "push", "-u", "origin", branch])
         body = view.markdown(settings, ticket)
@@ -526,14 +531,15 @@ def ready(root):
     if _gates(root, ready=True).failed:
         raise FlowError("the gates fail, so the pull request stays as it is: fix what they name and run "
                         "`./devgent ready` again")
-    push = _unpushed(root)
-    operations = ["push branch %s to origin" % branch] if push else []
-    operations.append("rewrite the description of pull request #%s from the ticket" % pr["number"])
+    operations = ["push branch %s to origin" % branch,
+                  "rewrite the description of pull request #%s from the ticket" % pr["number"]]
     if pr.get("isDraft"):
         operations.append("mark pull request #%s ready for review" % pr["number"])
     _confirm(operations)
-    if push:
-        _run(root, ["git", "push", "-u", "origin", branch])
+    if pr.get("isDraft"):
+        ticket.append_log("ticket ready for the diff review")
+        _commit_record(root, ticket, plan, "ticket record")
+    _run(root, ["git", "push", "-u", "origin", branch])
     _run(root, ["gh", "pr", "edit", "--body-file", "-"], stdin=view.markdown(settings, ticket))
     if pr.get("isDraft"):
         _run(root, ["gh", "pr", "ready"])
@@ -673,4 +679,40 @@ def advance(root):
     else:
         set_state(root, action[1], "")
     print("next: %s" % next_step(root, settings, ticket, ticket.plan(), ticket.log(), approval))
+    return 0
+
+
+def _turn(plan, log):
+    """A few words on where a ticket's work stands, from its files alone (no network)."""
+    if plan is None:
+        return "plan.md is missing"
+    active, waiting = log.active_slices(), log.awaiting_review()
+    if active:
+        return "implementer on %s" % active[0]
+    if waiting:
+        return "%s waits for your read" % waiting[0]
+    if plan.slices:
+        done = sum(1 for s in plan.slices if log.slice_status.get(s) == "accepted")
+        return "%d of %d slices accepted" % (done, len(plan.slices))
+    return ""
+
+
+def tickets(root):
+    """Every ticket checked out in one of the repository's worktrees, and how to pick one up."""
+    settings = config.load_settings(root)
+    rows, here = [], tk.resolve_ticket(root, settings)
+    if here is not None:
+        rows.append((here, root, "*"))
+    for ticket_id, path, _ in tk.ticket_worktrees(root, settings):
+        rows.append((tk.Ticket(path, settings, ticket_id), path, " "))
+    if not rows:
+        print("no ticket is checked out. `./devgent start <ticket-id> --paths <files>` starts one; "
+              "`./devgent stats --all` covers the finished ones")
+        return 1
+    for ticket, path, mark in rows:
+        plan, log = ticket.plan(), ticket.log()
+        print("%s %-14s %-3s %-13s %-26s %s" % (mark, ticket.id, (plan and plan.tier) or "?", log.state or "?",
+                                                 _turn(plan, log), path))
+    print("\n%sResume one from anywhere in the repository with `-t`: `./devgent next -t %s`"
+          % ("* this checkout. " if here is not None else "", rows[-1][0].id))
     return 0

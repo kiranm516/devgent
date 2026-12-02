@@ -1,7 +1,13 @@
 """devgent: the agent workflow's command line. Run it as ./devgent from the repository root.
 
+Run `./devgent` alone for where you are and the commands by task, `./devgent help <command>`
+for one command with examples. Every ticket command takes `-t <ticket-id>` to act on a ticket
+in another worktree without leaving this folder.
+
 Every day
   status                         where the ticket stands and what to do next
+  tickets                        every ticket checked out in a worktree: state, progress, folder
+  stats [--all] [--since DATE]   how long the ticket took, phase by phase; --all: every ticket
   next                           run the step that is due (submit, start the next slice, ready),
                                  or say whose turn it is
   start <ticket-id> --paths FILE...  create the ticket's worktree, branch and folder at the tier the
@@ -51,14 +57,71 @@ Setup
   update [--ref v1.2.0]          update the kit in this repository, optionally pinned to a tag
   install <target-repo>          install the kit into another repository
   version                        installed kit version
+  completion                     bash completion: eval "$(./devgent completion)"
 """
 import argparse
+import difflib
 import os
 import re
 import subprocess
 import sys
 
-from . import ci, config, context, doctor, flow, hook, install, logs, onboard, share, ticket as tk, view
+from . import ci, config, context, doctor, flow, hook, install, logs, onboard, share, stats, ticket as tk, view
+
+# The commands by task: (name, what it does, examples). `./devgent` alone prints the first two
+# columns; `./devgent help <command>` and `<command> --help` print all three.
+COMMANDS = (
+    ("Work a ticket", (
+        ("start", "create the ticket's worktree, branch and folder, or join a ticket that exists",
+         ["start ABC-123 --paths src/main/java/app/OrderService.java", "start ABC-123 --tier T1",
+          "start ABC-123    # join a ticket a colleague started"]),
+        ("next", "run the step that is due (submit, start the next slice, ready), or say whose turn it is",
+         ["next", "next -t ABC-123"]),
+        ("submit", "commit the ticket folder, run the gates, push and open the pull request", ["submit"]),
+        ("slice", "move a slice forward: start, review (the implementer), accept (after you read it)",
+         ["slice accept S-01", 'slice review S-01 -m "<report>"', 'slice start S-01 --reopen "F-01"']),
+        ("ready", "run the gates, push and mark the pull request ready for the diff review", ["ready"]),
+        ("state", "set the ticket's state by hand", ['state BLOCKED "waiting on Q-01, owner Ana"', "state DONE"]),
+        ("override", "record a human override of one gate", ['override tier-floor "comment-only migration"',
+                                                             'override slice-size:S-03 "generated code"']),
+    )),
+    ("See where things stand", (
+        ("status", "this ticket: state, tier, approval, slices, and the next step", ["status", "status -t ABC-123"]),
+        ("tickets", "every ticket checked out in a worktree, and how to resume it", ["tickets"]),
+        ("stats", "how long the ticket took, phase by phase", ["stats", "stats --all", "stats --since 2026-12-01"]),
+        ("view", "the ticket as one page: decisions, behaviour, coverage, slices, review",
+         ["view --open", "view --business", "view --md"]),
+        ("check", "run the pull request gates locally, on what is committed", ["check", "check --ready"]),
+        ("tier", "the tier the path rules set for this branch, or for the files named",
+         ["tier", "tier --paths src/main/resources/db/migration/V7__add.sql"]),
+        ("share", "how much of the changed code agents wrote", ["share", "share --since 2026-12-01"]),
+    )),
+    ("Approve a plan", (
+        ("approve", "answer the decisions, dispose the objections, commit, push and approve", ["approve"]),
+        ("answer", "write the answer to one decision into plan.md", ['answer D-01 A "product owner, ORD-142"']),
+        ("dispose", "write the disposition of one plan objection into review.md",
+         ["dispose O-01 accepted", 'dispose O-02 rejected "out of scope"', "dispose O-03 deferred Ana"]),
+    )),
+    ("Investigate a reported issue", (
+        ("investigate", "make a folder for the logs and the report of one issue",
+         ['investigate --title "payment timeout at checkout"', "investigate BUG-42", "investigate --list"]),
+        ("logs", "digest, show, grep or trace the downloaded logs, redacted",
+         ["logs digest --around 2026-11-30T14:05+05:30", "logs show f2:1534 --context 3", "logs trace <id>"]),
+    )),
+    ("Set up and maintain", (
+        ("doctor", "find problems with this repository's setup", ["doctor", "doctor --offline"]),
+        ("onboard", "open onboarding for the onboarder agent", ["onboard", "onboard --report", "onboard --done"]),
+        ("update", "update the kit in this repository", ["update", "update --ref v1.2.0"]),
+        ("install", "install the kit into another repository", ["install ../orders"]),
+        ("models", "write the `models` setting into the agent files", ["models"]),
+        ("context", "how much instruction text every request carries, per agent", ["context", "context --base main"]),
+        ("completion", "print bash completion for the commands", ['eval "$(./devgent completion)"']),
+        ("version", "installed kit version", ["version"]),
+    )),
+)
+# commands that act on one ticket and so take `-t <ticket-id>`
+TICKET_COMMANDS = ("status", "next", "submit", "approve", "ready", "slice", "state", "override", "stats", "view",
+                   "check", "tier", "share", "answer", "dispose")
 
 
 def _parser():
@@ -67,6 +130,13 @@ def _parser():
     sub = parser.add_subparsers(dest="cmd", metavar="command")
     sub.required = True
     sub.add_parser("status")
+    sub.add_parser("tickets", aliases=["ls"])
+    p = sub.add_parser("stats")
+    p.add_argument("--all", action="store_true", help="every ticket in this checkout and in the other worktrees")
+    p.add_argument("--since", metavar="DATE", help="every ticket started on or after YYYY-MM-DD")
+    p = sub.add_parser("help")
+    p.add_argument("topic", nargs="?", help="a command")
+    sub.add_parser("completion")
     p = sub.add_parser("start", aliases=["new"])
     p.add_argument("ticket")
     p.add_argument("--tier", choices=config.TIERS,
@@ -166,7 +236,68 @@ def _parser():
     sub.add_parser("version")
     p = sub.add_parser("hook")
     p.add_argument("event", choices=["pre", "post", "post-failure"])
+    for _, commands in COMMANDS:
+        for name, summary, examples in commands:
+            p = sub.choices[name]
+            p.description = summary[0].upper() + summary[1:] + "."
+            p.epilog = "examples:\n" + "\n".join("  ./devgent " + e for e in examples)
+            p.formatter_class = argparse.RawDescriptionHelpFormatter
+    for name in TICKET_COMMANDS:
+        sub.choices[name].add_argument("-t", "--ticket", dest="in_ticket", metavar="TICKET",
+                                       help="act on this ticket, in whichever worktree has it checked out")
     return parser
+
+
+def _home(root):
+    """`./devgent` alone: where you are, then the commands by task."""
+    if root:
+        try:
+            settings = config.load_settings(root)
+            ticket = tk.resolve_ticket(root, settings)
+            if ticket is not None:
+                plan, log = ticket.plan(), ticket.log()
+                print("%s  %s  %s  %s" % (ticket.id, (plan and plan.tier) or "?", log.state or "?",
+                                          flow._turn(plan, log)))
+                print("`./devgent next` runs the step that is due; `./devgent status` shows the detail.\n")
+            else:
+                flow.tickets(root)
+                print()
+        except (config.ConfigError, tk.GitError, OSError):
+            pass  # the command list is still worth printing
+    for group, commands in COMMANDS:
+        print(group)
+        for name, summary, _ in commands:
+            print("  %-12s %s" % (name, summary))
+        print()
+    print("`./devgent help <command>` shows a command's options and examples.")
+    return 0
+
+
+def _unknown(parser, word):
+    names = [name for _, commands in COMMANDS for name, _, _ in commands] + ["help"]
+    close = difflib.get_close_matches(word, names, n=3, cutoff=0.5)
+    hint = " Did you mean: %s?" % ", ".join(close) if close else ""
+    raise SystemExit("unknown command `%s`.%s Run `./devgent` for the commands by task." % (word, hint))
+
+
+def _completion():
+    names = " ".join(name for _, commands in COMMANDS for name, _, _ in commands) + " help"
+    print("_devgent() {\n"
+          "  if [ \"$COMP_CWORD\" -eq 1 ]; then\n"
+          "    COMPREPLY=($(compgen -W \"%s\" -- \"${COMP_WORDS[COMP_CWORD]}\"))\n"
+          "  fi\n"
+          "}\n"
+          "complete -o default -F _devgent devgent ./devgent" % names)
+    return 0
+
+
+def _ticket_root(root, ticket_id):
+    """The worktree that has `ticket_id` checked out, for `-t`."""
+    for path, branch in tk.worktrees(root):
+        if branch and tk._names(ticket_id, branch):
+            return path
+    raise SystemExit("no worktree has %s checked out: `./devgent tickets` lists the ones that are, and "
+                     "`./devgent start %s` joins a ticket that exists" % (ticket_id, ticket_id))
 
 
 def _finish_install(summary, kit):
@@ -231,9 +362,25 @@ def _logs(root, args):
 
 
 def main(argv=None):
-    args = _parser().parse_args(argv)
+    argv = sys.argv[1:] if argv is None else list(argv)
+    parser = _parser()
+    choices = parser._subparsers._group_actions[0].choices
+    if not argv:
+        return _home(tk.repo_root(os.getcwd()))
+    if not argv[0].startswith("-") and argv[0] not in choices:
+        _unknown(parser, argv[0])
+    args = parser.parse_args(argv)
     if args.cmd == "hook":
         return hook.main(args.event)
+    if args.cmd == "help":
+        if args.topic and args.topic not in choices:
+            _unknown(parser, args.topic)
+        if args.topic:
+            choices[args.topic].print_help()
+            return 0
+        return _home(tk.repo_root(os.getcwd()))
+    if args.cmd == "completion":
+        return _completion()
     if args.cmd == "install":
         kit = install.kit_root()
         _finish_install(install.install(args.target, kit, force=args.force), kit)
@@ -242,6 +389,14 @@ def main(argv=None):
     root = tk.repo_root(os.getcwd())
     if not root:
         raise SystemExit("not inside a git repository")
+    if getattr(args, "in_ticket", None):
+        root = _ticket_root(root, args.in_ticket)
+    if args.cmd in ("tickets", "ls"):
+        return flow.tickets(root)
+    if args.cmd == "stats":
+        if args.since and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.since):
+            raise SystemExit("--since takes a date as YYYY-MM-DD")
+        return stats.run(root, everything=args.all, since=args.since)
     if args.cmd == "version":
         manifest = install.read_manifest(root)
         print("devgent %s (from %s)" % (manifest["version"], manifest["source"]) if manifest

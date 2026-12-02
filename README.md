@@ -195,6 +195,19 @@ Everything goes through `./devgent` (`devgent` on Windows). When in doubt, run `
 it shows where the ticket stands and the next command to run. [docs/examples.md](docs/examples.md)
 walks through twelve use cases with a complete sample plan.
 
+**Finding your way.** `./devgent` alone shows where you are (the ticket, its state and
+progress, or the tickets checked out in other worktrees) and every command grouped by task.
+`./devgent help <command>` shows one command's options and examples, a mistyped command suggests
+the ones it resembles, and `eval "$(./devgent completion)"` completes command names in bash.
+
+**Picking a ticket up again.** `./devgent tickets` lists every ticket checked out in a worktree
+with its state, progress and folder. Every ticket command takes `-t <ticket-id>`, so
+`./devgent next -t ABC-123` or `./devgent status -t ABC-123` works from any folder of the
+repository with no `cd`. The agent session still runs inside the ticket's worktree.
+
+**How long it took.** `./devgent stats` times the ticket phase by phase; see
+[Ticket stats](#ticket-stats).
+
 Two humans and four agents take part in a ticket. The **driver** runs Copilot CLI and hands work to the agents
 by naming one in the prompt ("Use the scout agent to triage ABC-123"). The **approver** is a second
 person who answers the plan's decisions and approves on GitHub.
@@ -249,6 +262,9 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 | --- | --- |
 | `./devgent status` | Ticket, state, tier, plan approval, slice status, and the next step |
 | `./devgent next` | Runs the driver's mechanical step that is due: `submit` while the plan waits for approval, starting the next slice once it is approved, `ready` once the review leaves nothing open. When the next step is an agent's or a person's it changes nothing and says whose it is, with the prompt for the agent |
+| `./devgent` | Where you are, then every command grouped by task. `./devgent help <command>` shows one command's options and examples |
+| `./devgent tickets` | Every ticket checked out in a worktree: tier, state, progress, folder. `-t <ticket-id>` on any ticket command acts on one of them from any folder |
+| `./devgent stats [--all] [--since <date>]` | How long the ticket took, phase by phase, from the times in `log.md`. See [Ticket stats](#ticket-stats) |
 | `./devgent start <id> [--paths <files>] [--tier T0\|T1\|T2]` | Creates a git worktree for the ticket next to the main checkout, on a branch named after the ticket, with the ticket folder from the templates. The tier is the path floor for `--paths`, or `--tier` when that is higher; one of the two is needed for a new ticket, neither to join one that exists. `--path <dir>` puts the worktree elsewhere; `--here` switches the current checkout to the new branch instead |
 | `./devgent submit` | Commits what changed in the ticket folder (nothing else), runs the gates and shows them, then asks before it pushes the branch and opens the pull request (a draft for T1 and T2, with your `pr.labels`) or, if there is one, rewrites its description from the ticket. Failing gates do not stop it: before approval the answers are expected to be open |
 | `./devgent approve` | The approver's step: asks for an answer to each open decision and a disposition for each objection, commits them, then asks before it pushes and submits an approving review. Stops without approving while any is left open. GitHub does not let the PR's author approve it |
@@ -308,6 +324,41 @@ a changed requirement or scenario is a plan revision that needs approval again.
 Markdown is the record. The pages live under `.git/devgent/view/`, are never committed, and are
 written again on every run. The page loads Mermaid from a CDN to draw the plan's diagrams and
 shows their source when offline; the business page has no diagrams.
+
+### Ticket stats
+
+```
+ORD-142  T1  IN_REVIEW   2 of 2 slices accepted
+
+  started                2026-12-01 09:00
+  plan sent              2026-12-01 11:30   planning       2h 30m
+  first slice started    2026-12-02 09:00   plan approval  21h 30m
+  in review              2026-12-02 12:20   implementing   3h 20m
+  ready for diff review  2026-12-02 13:05   review         45m
+  diff approved          -
+  now                                       diff approval  1h 10m+
+
+  ticket to pull request  1d 4h
+  slices waited for you   1h 00m across 2 reads
+  fix rounds 0   overrides 0   plan mismatches 0
+```
+
+`./devgent stats` reads the ticket's `log.md`: the commands that move a ticket write their entry
+with the time (UTC). `--all` prints one row per ticket, for every ticket folder in the checkout
+(merged tickets included) and every ticket in another worktree, with a median of the finished
+phases; `--since 2026-12-01` keeps the tickets started on or after that date.
+
+- **Ticket to pull request** runs from `./devgent start` to `./devgent ready` (for T0, to
+  `./devgent submit`). It is the turnaround the workflow can shorten; the diff approval after it
+  is shown separately.
+- **Plan approval** runs from `submit` to the first slice starting, so it includes the time the
+  driver took to come back after the approval.
+- **Slices waited for you** adds up, per slice, the time between the implementer handing it over
+  and the driver accepting it.
+- `~` marks a time worked out from an entry with a date and no time (written by hand, or by a
+  kit from before December 2026), counted from 00:00 that day. `+` marks a phase still running.
+- A milestone shows `-` when its command was not used: a pull request opened with `gh pr create`
+  or marked ready in the GitHub UI leaves no entry, and the phases on either side are not timed.
 
 ### Measuring the agent share
 

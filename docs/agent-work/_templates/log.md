@@ -7,7 +7,8 @@ Line 1 is the ticket's single current state:
 TRIAGED, PLANNING, PLAN_APPROVED, IMPLEMENTING, IN_REVIEW, APPROVED, DONE, BLOCKED, ABANDONED.
 Entries are append-only, one line each, oldest first. `./devgent slice`, `state` and `override`
 write the state, slice, report and override lines, which hooks and CI read: never write those by
-hand. Only a human overrides a gate, accepts a slice or reopens one. The lines written by hand:
+hand. `./devgent` writes its entries with the time (`2026-11-13T09:40Z`, UTC), which
+`./devgent stats` reads; a line written by hand needs only the date. Only a human overrides a gate, accepts a slice or reopens one. The lines written by hand:
 
 - 2026-11-13 tier proposed T1, path floor T1, confirmed by <driver>
 - 2026-11-13 question Q-01 blocking, owner <name>: <question>

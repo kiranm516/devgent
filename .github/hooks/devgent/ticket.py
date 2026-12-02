@@ -238,7 +238,8 @@ class Plan:
 
 
 class Log:
-    ENTRY = re.compile(r"^- (\d{4}-\d{2}-\d{2}) (\w[\w-]*) (.*)$")
+    # the commands write the time too (UTC); an entry written by hand may carry the date alone
+    ENTRY = re.compile(r"^- (\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}Z?)? (\w[\w-]*) (.*)$")
 
     def __init__(self, text):
         lines = strip_comments(text).splitlines()
@@ -304,7 +305,7 @@ class Ticket:
         with open(path, "a", encoding="utf-8") as fh:
             if existing and not existing.endswith("\n"):
                 fh.write("\n")  # never glue an entry onto an unterminated line
-            fh.write("- %s %s\n" % (time.strftime("%Y-%m-%d"), entry))
+            fh.write("- %s %s\n" % (time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()), entry))
 
     def highest_declared_tier(self, revs):
         """Highest tier plan.md declared in any of `revs` (commits)."""

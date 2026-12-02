@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import unittest
 
-from devgent import __main__ as cli, ci, config, context, doctor, flow, hook, install, logs, share, ticket as tk, view
+from devgent import __main__ as cli, ci, config, context, doctor, flow, hook, install, logs, share, stats, ticket as tk, view
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
@@ -1062,8 +1062,11 @@ class RepoTest(unittest.TestCase):
         self.write("docs/agent-work/ABC-1/plan.md",
                    "---\nticket: ABC-1\ntier: T0\nplan_version: 1\n---\n## Goal\nx\n## Files\ny\n## Checks\nz\n")
         code, sent, _ = self.conduct(flow.submit, ["y"])
-        self.assertEqual(self.git("log", "-1", "--format=%s"), "ABC-1: task note")
+        self.assertEqual(self.git("log", "-2", "--format=%s"), "ABC-1: ticket record\nABC-1: task note")
         self.assertNotIn("--draft", sent[1])
+        # the first send is an entry in the log, with its time
+        log = tk.Ticket(self.root, self.settings, "ABC-1").read("log.md")
+        self.assertRegex(log, r"(?m)^- \d{4}-\d\d-\d\dT\d\d:\d\dZ ticket sent: pull request opened$")
 
     def test_approve_answers_disposes_and_approves_after_a_yes(self):
         self.origin()
@@ -1132,6 +1135,98 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual([c[:3] for c in sent], [["git", "push", "-u"], ["gh", "pr", "edit"], ["gh", "pr", "ready"]])
         self.assertIn("mark pull request #7 ready for review", text)
+
+    # ---- discover, resume, stats ---------------------------------------------
+
+    def test_log_entries_carry_a_time_and_old_ones_still_parse(self):
+        self.ticket(log="state: PLAN_APPROVED\n- 2026-11-13 slice S-01 started\n"
+                        "- 2026-11-13 slice S-01 awaiting-review\n")
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        flow.slice_step(self.root, "accept", "S-01")
+        self.assertRegex(ticket.read("log.md"), r"(?m)^- \d{4}-\d\d-\d\dT\d\d:\d\dZ slice S-01 accepted$")
+        self.assertEqual(ticket.log().slice_status, {"S-01": "accepted"})
+
+    STATS_LOG = ("state: IN_REVIEW\n\n## Entries\n"
+                 "- 2026-12-01T09:00Z ticket started, tier T1\n"
+                 "- 2026-12-01T11:30Z ticket sent: pull request opened for plan approval\n"
+                 "- 2026-12-02T09:00Z slice S-01 started\n"
+                 "- 2026-12-02T10:00Z slice S-01 awaiting-review\n"
+                 "- 2026-12-02T10:40Z slice S-01 accepted\n"
+                 "- 2026-12-02 mismatch S-02: needs a new column\n"
+                 "- 2026-12-02T11:00Z slice S-02 started\n"
+                 "- 2026-12-02T12:00Z slice S-02 awaiting-review\n"
+                 "- 2026-12-02T12:20Z slice S-02 accepted\n"
+                 "- 2026-12-02T12:20Z state IMPLEMENTING -> IN_REVIEW: all slices accepted\n")
+
+    def test_stats_time_each_phase_from_the_log(self):
+        import datetime
+        self.ticket(log=self.STATS_LOG)
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        now = datetime.datetime(2026, 12, 2, 14, 20)
+        s = stats.TicketStats(ticket, now=now)
+        hours = lambda value: (value[0].total_seconds() / 3600, value[1], value[2])
+        self.assertEqual(hours(s.phase("planning")), (2.5, True, True))
+        self.assertEqual(hours(s.phase("plan approval")), (21.5, True, True))
+        self.assertEqual(hours(s.phase("implementing")), (3 + 20 / 60, True, True))
+        self.assertEqual(hours(s.phase("review")), (2.0, True, False))  # still running
+        self.assertIsNone(s.phase("diff approval"))
+        self.assertEqual(hours(s.total()), (29 + 20 / 60, True, False))
+        self.assertEqual((s.reads, s.reading.total_seconds() / 60, s.mismatches, s.accepted), (2, 60, 1, 2))
+        text = stats.one(s)
+        self.assertIn("plan sent              2026-12-01 11:30   planning       2h 30m", text)
+        self.assertIn("review         2h 00m+", text)
+        self.assertIn("ticket to pull request  1d 5h+  (so far)", text)
+        self.assertIn("slices waited for you   1h 00m across 2 reads", text)
+        # ready closes the clock; an entry with only a date is marked
+        ticket.append_log("ticket ready for the diff review")
+        self.assertTrue(stats.TicketStats(ticket).total()[2])
+        self.write("docs/agent-work/ABC-1/log.md", "state: IMPLEMENTING\n- 2026-11-13 slice S-01 started\n")
+        old = stats.TicketStats(ticket, now=now)
+        self.assertIn("~", stats.table([old]))
+        self.assertEqual(self.run_cli("stats")[0], 0)
+        code, text = self.run_cli("stats", "--all")
+        self.assertIn("ABC-1", text)
+        self.assertIn("to PR", text)
+        self.assertEqual(self.run_cli("stats", "--since", "2027-01-01")[0], 1)
+
+    def test_home_help_and_unknown_commands(self):
+        self.ticket(log=self.STATS_LOG)
+        code, text = self.run_cli()
+        self.assertEqual(code, 0)
+        self.assertIn("ABC-1  T1  IN_REVIEW  2 of 2 slices accepted", text)
+        for name in ("Work a ticket", "See where things stand", "Approve a plan", "  next ", "  stats "):
+            self.assertIn(name, text)
+        self.assertIn("./devgent slice accept S-01", self.run_cli("help", "slice")[1])
+        with self.assertRaises(SystemExit) as ctx:
+            self.run_cli("statsu")
+        self.assertIn("Did you mean: stats, status", str(ctx.exception))
+        self.assertIn("compgen -W", self.run_cli("completion")[1])
+        # every command the parser knows is on the home screen, so none is undiscoverable
+        listed = {name for _, commands in cli.COMMANDS for name, _, _ in commands}
+        known = set(cli._parser()._subparsers._group_actions[0].choices)
+        self.assertEqual(known - listed, {"help", "hook", "new", "ls", "ci"})
+
+    def test_tickets_lists_worktrees_and_t_acts_on_one_from_anywhere(self):
+        self.git("checkout", "-q", "main")
+        self.assertEqual(self.run_cli("tickets")[0], 1)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            flow.start(self.root, "XYZ-7", "T1")
+        wt = os.path.join(self.worktrees, "XYZ-7")
+        self.assertRegex(tk.Ticket(wt, self.settings, "XYZ-7").read("log.md"), r"Z ticket started, tier T1\n$")
+        code, text = self.run_cli("tickets")
+        self.assertEqual(code, 0)
+        self.assertIn("XYZ-7", text)
+        self.assertIn(wt, text)
+        self.assertIn("./devgent next -t XYZ-7", text)
+        # from the main checkout, on main: -t reaches the ticket's worktree
+        self.assertEqual(self.run_cli("status")[0], 1)
+        code, text = self.run_cli("state", "BLOCKED", "waiting on Ana", "-t", "XYZ-7")
+        self.assertEqual(tk.Ticket(wt, self.settings, "XYZ-7").log().state, "BLOCKED")
+        self.assertIn("XYZ-7  T1  BLOCKED", self.run_cli("stats", "-t", "XYZ-7")[1])
+        with self.assertRaises(SystemExit) as ctx:
+            self.run_cli("status", "-t", "NOPE-1")
+        self.assertIn("./devgent tickets", str(ctx.exception))
 
     def test_agents_cannot_send_or_approve_the_ticket(self):
         self.ticket()

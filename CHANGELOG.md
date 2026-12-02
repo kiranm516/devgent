@@ -10,6 +10,21 @@ update never requires one unless this file says so.
 Settings: none required. A plan already in flight must name a class on every scenario row to
 pass `structure`: add a `Class` column to its scenario table (see "The ticket page" below).
 
+### A command line you can find your way in
+
+- `./devgent` alone shows where you are and every command grouped by task; `./devgent help
+  <command>` and `<command> --help` show a command's options with examples; a mistyped command
+  suggests the ones it resembles; `./devgent completion` prints bash completion.
+- New: `./devgent tickets` lists every ticket checked out in a worktree, and every ticket command
+  takes `-t <ticket-id>` to act on one from any folder of the repository.
+- New: `./devgent stats` times a ticket phase by phase (planning, plan approval, implementing,
+  review, diff approval), the turnaround from start to a ready pull request, and how long slices
+  waited to be read; `--all` and `--since <date>` cover every ticket, with medians.
+- **Log format:** entries the commands write now carry the time, `- 2026-12-02T14:05Z slice S-01
+  started`; an entry with the date alone still parses. `start`, the first `submit` and `ready`
+  add an entry each (`ticket started`, `ticket sent`, `ticket ready`), which `stats` reads.
+  Tickets in flight keep working; their earlier phases show as `~` or `-`.
+
 ### One command per handoff
 
 Fewer steps between a ticket and its pull request. Every older command still works, and
