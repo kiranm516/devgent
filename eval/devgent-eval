@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Replay merged pull requests through the kit's agents and compare. Run `eval/devgent-eval` for help.
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$ROOT" exec python3 -m devgent_eval "$@"

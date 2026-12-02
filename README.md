@@ -23,6 +23,7 @@ and the ideas the kit is built on.
 - [Investigating a reported issue](#investigating-a-reported-issue): logs in, root cause out, no code change
 - [Examples](docs/examples.md): worked use cases, from a small fix to a T2 migration
 - [Gates](#gates)
+- [Replaying past tickets](eval/README.md): run the agents on merged pull requests and compare, before a team adopts the kit
 - [Known limits](#known-limits)
 
 ## Install
@@ -504,12 +505,14 @@ Only a human sets an override. Each names one gate and a reason, and is reviewed
 - **Not machine-checked:** one plan awaiting approval per driver, that the tests a plan names exist in the diff, and breaking API changes (pass `--breaking-api-change` to `devgent check` in the workflow file, from your own detector).
 - **Investigations.** Redaction is by pattern: it misses names, addresses and anything it has no pattern for. The hook keeps agents out of `raw/` by the direct routes only; a repository-wide search may still reach it if the search tool ignores `.git/info/exclude`. Each export is read into memory (300 MB cap per file). The DQL templates follow Dynatrace's documentation but field names vary by tenant. MCP mode is untested.
 - **Onboarding.** The onboarder's own write limit relies on the CLI reporting its name, so it holds when the onboarder runs as a subagent; the onboarding window does not rely on it. The window governs the kit's agents: while it is open they may write the setup files, so keep it short and close it with `--done`. The main session may write them at any time, like any file. The onboarder's questions and split proposal are prompts, not checks: review the diff. Untested on a real team repository.
+- **Replaying past tickets.** `eval/devgent-eval` is a baseline: one run per case, a model as judge that has not been checked against human grading, and nobody answering the agents' questions. Its default agent command has not been run against a real Copilot CLI. See [eval/README.md](eval/README.md).
 - **Not built:** dynamic workflows, telemetry export, billed token or cost metrics, calibration exercises.
 
 ## Working on the kit
 
 ```bash
 PYTHONPATH=.github/hooks python3 -m unittest discover -s .github/hooks/tests
+PYTHONPATH=eval python3 -m unittest discover -s eval/tests     # the replay harness
 ./devgent update --source /path/to/devgent     # from a service repository, to try a change before pushing it
 ```
 

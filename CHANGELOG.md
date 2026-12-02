@@ -41,6 +41,19 @@ pass `structure`: add a `Class` column to its scenario table (see "The ticket pa
   `Not applicable` line: the reviewer's plan challenge does, from the code, and raises the
   missing ones as one objection for the approver to disposition.
 
+### Replaying past tickets
+
+- `eval/devgent-eval` replays merged pull requests through the kit's agents and compares the
+  result with what was merged: `init`, `add <KEY> --pr <number>`, `validate`, `run [KEY ...]`,
+  `report`. Each case is the service repository at the commit before the pull request, today's kit
+  installed over it, and the ticket text; the harness runs the driver's commands, takes each
+  decision's recommendation, accepts plan objections and approves the plan, and records each of
+  those. The report has, per case: how the flow ended, the service's tests and the pull request's
+  own tests on the agent's change, a model's grading of both diffs against the ticket's acceptance
+  criteria, the files both changed, and what a person would have been asked. Nothing is pushed:
+  the case repository has no remote and `gh` is stubbed. It lives in the kit repository only and
+  is not installed. See [eval/README.md](eval/README.md).
+
 ### Gates
 
 - The local hook holds only the kit's six agents to the ticket workflow (`ticket`,

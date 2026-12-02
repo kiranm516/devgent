@@ -23,6 +23,11 @@ When changing the kit:
   and must run on Python 3.8+ (`doctor.py` checks for 3.8). No third-party imports, and no
   syntax or stdlib APIs newer than 3.8.
 - Tests live in `.github/hooks/tests/` and are not installed into service repositories.
+- `eval/` is the replay harness (`eval/devgent-eval`, see `eval/README.md`). It follows the same
+  rules (standard library, Python 3.8+), is not installed into service repositories, and has its
+  own tests: `PYTHONPATH=eval python3 -m unittest discover -s eval/tests`. It reads tickets
+  through `eval/devgent_eval/probe.py`, which imports the kit's `ticket` and `config` modules:
+  a change to how the plan, log or review is parsed can break it, so run its tests too.
 
 ## Commits and PRs
 
