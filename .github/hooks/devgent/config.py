@@ -7,6 +7,7 @@ accepts the subset of YAML the settings file uses and rejects anything else.
 import datetime
 import os
 import re
+import shlex
 
 SETTINGS_PATH = ".github/devgent.yml"
 TIERS = ("T0", "T1", "T2")
@@ -23,6 +24,7 @@ DEFAULTS = {
     "ai_share": {"trailer": "AI-Codegen: true"},
     "scratch": {"dir": ".scratch"},
     "tracker": {"source": "manual"},
+    "launch": {"command": "copilot --agent {agent} -i {prompt}"},
 }
 LOG_SOURCES = ("manual", "dynatrace-mcp")
 TICKET_SOURCES = ("manual", "atlassian-mcp")
@@ -36,7 +38,7 @@ KNOWN = {
     "slice": ("max_production_lines", "production_paths", "test_paths"),
     "review": ("max_plan_objections", "max_fix_rounds"),
     "ai_share": ("trailer", "source_trailer"), "pr": ("labels",), "models": ROLES, "scratch": ("dir",),
-    "tracker": ("source", "acceptance_field"),
+    "tracker": ("source", "acceptance_field"), "launch": ("command",),
     "investigation": ("dir", "source", "timezone", "correlation", "app_packages", "redact"),
 }
 
@@ -249,6 +251,10 @@ class Settings:
             if not isinstance(pr, dict) or not isinstance(models, dict):
                 raise TypeError("pr and models must be maps")
             self.pr_labels = pr.get("labels") or []
+            # how `./devgent go` starts an agent session, as an argument list
+            self.launch_command = shlex.split(str(data["launch"]["command"]))
+            if not any("{prompt}" in part for part in self.launch_command):
+                raise ValueError("launch.command needs a {prompt} placeholder")
             self.models = {role: str(model).strip() for role, model in models.items()
                            if role in ROLES and model is not None and str(model).strip()}
             self.ticket_source = tracker["source"]

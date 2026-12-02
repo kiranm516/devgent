@@ -10,6 +10,15 @@ update never requires one unless this file says so.
 Settings: none required. A plan already in flight must name a class on every scenario row to
 pass `structure`: add a `Class` column to its scenario table (see "The ticket page" below).
 
+### The CLI starts the agents
+
+- New: `./devgent go` carries a ticket forward until a person is needed. It runs each mechanical
+  step, starts the agent whose turn it is (scout, architect, reviewer, implementer) in its own
+  session in the ticket's worktree with `DEVGENT_ROLE` set, and asks before accepting each slice.
+  `--print` shows the agent command without running it. The hook blocks agents from `go`.
+- New setting `launch.command` (default `copilot --agent {agent} -i {prompt}`): how `go` starts
+  a session. Not yet run against a real Copilot CLI; check it with `./devgent go --print`.
+
 ### A command line you can find your way in
 
 - `./devgent` alone shows where you are and every command grouped by task; `./devgent help

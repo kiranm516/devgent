@@ -61,6 +61,11 @@ ai_share:
 pr:
   labels: []
 
+# How `./devgent go` starts an agent session in the ticket's worktree. {agent} becomes the
+# agent's name and {prompt} its task. `./devgent go --print` shows the command without running it.
+launch:
+  command: copilot --agent {agent} -i {prompt}
+
 # The model each agent runs on, by the name your Copilot plan uses. `./devgent models`
 # writes these into the agent files (so does every install and update). Empty: the CLI's
 # default model. Use a different model family for the reviewer than for the architect and

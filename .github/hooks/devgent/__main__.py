@@ -8,6 +8,8 @@ Every day
   status                         where the ticket stands and what to do next
   tickets                        every ticket checked out in a worktree: state, progress, folder
   stats [--all] [--since DATE]   how long the ticket took, phase by phase; --all: every ticket
+  go [<ticket-id>] [--print]     carry the ticket forward until a person is needed: run each step
+                                 that is due and start the agent whose turn it is, in its own session
   next                           run the step that is due (submit, start the next slice, ready),
                                  or say whose turn it is
   start <ticket-id> --paths FILE...  create the ticket's worktree, branch and folder at the tier the
@@ -75,6 +77,8 @@ COMMANDS = (
         ("start", "create the ticket's worktree, branch and folder, or join a ticket that exists",
          ["start ABC-123 --paths src/main/java/app/OrderService.java", "start ABC-123 --tier T1",
           "start ABC-123    # join a ticket a colleague started"]),
+        ("go", "carry the ticket forward: run each step that is due and start the agent whose turn it is",
+         ["go", "go ABC-123    # no ticket yet: starts the scout on triage", "go --print    # show the agent command, run nothing"]),
         ("next", "run the step that is due (submit, start the next slice, ready), or say whose turn it is",
          ["next", "next -t ABC-123"]),
         ("submit", "commit the ticket folder, run the gates, push and open the pull request", ["submit"]),
@@ -120,7 +124,7 @@ COMMANDS = (
     )),
 )
 # commands that act on one ticket and so take `-t <ticket-id>`
-TICKET_COMMANDS = ("status", "next", "submit", "approve", "ready", "slice", "state", "override", "stats", "view",
+TICKET_COMMANDS = ("status", "go", "next", "submit", "approve", "ready", "slice", "state", "override", "stats", "view",
                    "check", "tier", "share", "answer", "dispose")
 
 
@@ -134,6 +138,10 @@ def _parser():
     p = sub.add_parser("stats")
     p.add_argument("--all", action="store_true", help="every ticket in this checkout and in the other worktrees")
     p.add_argument("--since", metavar="DATE", help="every ticket started on or after YYYY-MM-DD")
+    p = sub.add_parser("go")
+    p.add_argument("triage", nargs="?", metavar="TICKET", help="a ticket that has no folder yet: start its triage")
+    p.add_argument("--print", dest="show_only", action="store_true",
+                   help="print the command that would start the agent, and run nothing")
     p = sub.add_parser("help")
     p.add_argument("topic", nargs="?", help="a command")
     sub.add_parser("completion")
@@ -393,6 +401,10 @@ def main(argv=None):
         root = _ticket_root(root, args.in_ticket)
     if args.cmd in ("tickets", "ls"):
         return flow.tickets(root)
+    if args.cmd == "go":
+        if args.triage and any(b and tk._names(args.triage, b) for _, b in tk.worktrees(root)):
+            root = _ticket_root(root, args.triage)  # `go ABC-123` resumes a ticket that exists
+        return flow.go(root, args.triage, show_only=args.show_only)
     if args.cmd == "stats":
         if args.since and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.since):
             raise SystemExit("--since takes a date as YYYY-MM-DD")

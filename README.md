@@ -241,7 +241,14 @@ cd ../service-repo.worktrees/ABC-123     # driver: everything else runs inside t
                                          #   marks the PR ready; the approver reviews the diff
 ```
 
-**Nothing reaches GitHub without a yes.** `submit`, `approve`, `ready` and `next` commit the ticket
+**One command for the driver's side.** `./devgent go` does what `next` does and keeps going: it
+runs each mechanical step, starts the agent whose turn it is in a session of its own inside the
+ticket's worktree, and when that session ends looks again. It stops where a person is needed:
+the plan's approval, a yes before anything is sent, and each slice, where it shows the report and
+asks `Accept S-01 and go on? [y/N]`. So a T1 ticket is `go ABC-123` (the scout triages),
+`start`, then `go` after each stop. See [Letting the CLI start the agents](#letting-the-cli-start-the-agents).
+
+**Nothing reaches GitHub without a yes.** `submit`, `approve`, `ready`, `next` and `go` commit the ticket
 folder locally without asking, then list what they are about to send (a push, a pull request, its
 description, an approving review) and wait for `y` at a terminal. Agents cannot run them.
 
@@ -265,6 +272,7 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 | `./devgent` | Where you are, then every command grouped by task. `./devgent help <command>` shows one command's options and examples |
 | `./devgent tickets` | Every ticket checked out in a worktree: tier, state, progress, folder. `-t <ticket-id>` on any ticket command acts on one of them from any folder |
 | `./devgent stats [--all] [--since <date>]` | How long the ticket took, phase by phase, from the times in `log.md`. See [Ticket stats](#ticket-stats) |
+| `./devgent go [<ticket-id>] [--print]` | Carries the ticket forward until a person is needed: runs each step `next` would, starts the agent whose turn it is with `launch.command`, and asks before accepting each slice. With a ticket id that has no folder yet it starts the scout on triage. `--print` shows the agent command and runs nothing |
 | `./devgent start <id> [--paths <files>] [--tier T0\|T1\|T2]` | Creates a git worktree for the ticket next to the main checkout, on a branch named after the ticket, with the ticket folder from the templates. The tier is the path floor for `--paths`, or `--tier` when that is higher; one of the two is needed for a new ticket, neither to join one that exists. `--path <dir>` puts the worktree elsewhere; `--here` switches the current checkout to the new branch instead |
 | `./devgent submit` | Commits what changed in the ticket folder (nothing else), runs the gates and shows them, then asks before it pushes the branch and opens the pull request (a draft for T1 and T2, with your `pr.labels`) or, if there is one, rewrites its description from the ticket. Failing gates do not stop it: before approval the answers are expected to be open |
 | `./devgent approve` | The approver's step: asks for an answer to each open decision and a disposition for each objection, commits them, then asks before it pushes and submits an approving review. Stops without approving while any is left open. GitHub does not let the PR's author approve it |
@@ -285,7 +293,7 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 - Any change to `plan.md` cancels its approval, answers included: commit the answers first, then approve.
 - A T0 ticket carries only a short task note in `plan.md`. The driver approves it and normal PR review covers the diff.
 - Test code (`slice.test_paths`) sets no tier floor and does not count toward the slice cap, so adding tests to existing code is a T0 ticket whatever package it is in; deleting a test file (renaming or moving one counts) still takes the tier of its path ([use case 12](docs/examples.md#12-tests-for-existing-code-t0)).
-- Agents may run `status`, `check`, `tier`, `view`, `share`, `context` and `slice review`. Starting a slice is the driver's step. The hook blocks agents from `next`, `submit`, `approve`, `ready`, `override`, `answer`, `dispose`, `slice accept`, `slice start --reopen`, `update`, `install` and `models`.
+- Agents may run `status`, `check`, `tier`, `view`, `share`, `context` and `slice review`. Starting a slice is the driver's step. The hook blocks agents from `go`, `next`, `submit`, `approve`, `ready`, `override`, `answer`, `dispose`, `slice accept`, `slice start --reopen`, `update`, `install` and `models`.
 - A decision is a `### D-01: question` block in `plan.md` with lettered options, a recommendation and its rationale. CI needs at least two options, a recommendation and the answer.
 
 ### The ticket page
@@ -324,6 +332,32 @@ a changed requirement or scenario is a plan revision that needs approval again.
 Markdown is the record. The pages live under `.git/devgent/view/`, are never committed, and are
 written again on every run. The page loads Mermaid from a CDN to draw the plan's diagrams and
 shows their source when offline; the business page has no diagrams.
+
+### Letting the CLI start the agents
+
+`./devgent go` knows whose turn it is from the ticket's files, so the driver names no agent:
+
+| The ticket is at | `go` does |
+| --- | --- |
+| No ticket folder (`go ABC-123`) | Starts the `scout` on triage, then names the `start` command |
+| Plan incomplete | Starts the `architect`; once the plan is complete, the `reviewer` for the plan challenge |
+| Plan complete, not approved | Runs `submit` (asks first), then stops for the approver |
+| Approved, a slice to build | Starts the slice, then the `implementer` on it |
+| A slice handed over | Shows its report and asks you to accept it; a no stops there |
+| All slices accepted | Starts the `reviewer` on the diff, in a new session |
+| Review leaves nothing open | Runs `ready` (asks first) |
+
+Each agent runs in its own process, started in the ticket's worktree with `DEVGENT_ROLE` set to
+its name, so the hook holds the session to that role and the reviewer never shares a session with
+the implementer. `launch.command` in `.github/devgent.yml` is how a session starts (default
+`copilot --agent {agent} -i {prompt}`: interactive, so you watch it and it can ask you).
+`./devgent go --print` prints the command for the step that is due and runs nothing. When a
+session ends without moving the ticket, `go` stops instead of starting the same agent again.
+
+**Not yet run against a real Copilot CLI.** The flags in the default command come from GitHub's
+documentation. Try `./devgent go --print` first, run the printed command by hand, and correct
+`launch.command` if your CLI differs. The scout's report does not travel between sessions on its
+own: the architect asks you to paste it.
 
 ### Ticket stats
 

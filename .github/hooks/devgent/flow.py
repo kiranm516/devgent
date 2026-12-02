@@ -3,6 +3,7 @@ answers, send the ticket to GitHub, and show where the ticket stands and what to
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -276,8 +277,11 @@ def answer(root, decision_id, text, quiet=False):
 
 
 def next_action(root, settings, ticket, plan, log, approval):
-    """(action, text). `action` is the mechanical step `./devgent next` runs, or None when the
-    next step belongs to an agent or a person; `text` is one sentence on what to do either way."""
+    """(action, text). `text` is one sentence on what to do now. `action` is None when only a
+    person can say what comes next, else a tuple: ("submit",), ("slice-start", id),
+    ("state", STATE) or ("ready",) are the mechanical steps `./devgent next` runs;
+    ("agent", role, task) is an agent's turn and ("accept", id) the driver's read of a slice,
+    which `./devgent go` starts and asks for."""
     if plan is None:
         return None, "plan.md is missing; restore it or start again with `./devgent start`"
     if log.state in ("BLOCKED", "ABANDONED", "DONE", "APPROVED"):
@@ -300,17 +304,24 @@ def next_action(root, settings, ticket, plan, log, approval):
     if not approval[0]:
         authors = [e for e in errors if not APPROVER_OWNED.search(e)]
         if authors:
-            return None, ("the plan is not ready for approval (%d issues; `./devgent check` lists them once "
-                          "the ticket folder is committed). First: %s" % (len(authors), authors[0]))
+            # the plan comes first; the challenge is the reviewer's, in a session of its own
+            turn = ("reviewer", "Challenge the plan of ticket %s." % ticket.id)
+            if any(not e.startswith("review.md") for e in authors):
+                turn = ("architect", "Write the plan for ticket %s. If `## Triage` is empty, ask the driver "
+                                     "for the scout's report first." % ticket.id)
+            return ("agent",) + turn, (
+                "the plan is not ready for approval (%d issues; `./devgent check` lists them once the ticket "
+                "folder is committed): the %s's turn. First: %s" % (len(authors), turn[0], authors[0]))
         return ("submit",), ("`./devgent submit` commits the plan and opens the draft PR. The approver then runs "
                              "`./devgent approve`, or answers with `./devgent answer`, pushes and approves on "
                              "GitHub. Detail: %s" % approval[1])
     active, waiting = log.active_slices(), log.awaiting_review()
     if active:
-        return None, ("the implementer is on %s (\"Use the implementer agent to build %s\"). When its commit "
+        return ("agent", "implementer", "Build slice %s of ticket %s." % (active[0], ticket.id)), (
+                      "the implementer is on %s (\"Use the implementer agent to build %s\"). When its commit "
                       "is in: `./devgent slice review %s`" % (active[0], active[0], active[0]))
     if waiting:
-        return None, ("review %s, then `./devgent slice accept %s` (or `./devgent slice start %s` for a fix round)"
+        return ("accept", waiting[0]), ("review %s, then `./devgent slice accept %s` (or `./devgent slice start %s` for a fix round)"
                       % (waiting[0], waiting[0], waiting[0]))
     todo = [s for s in sorted(plan.slices) if log.slice_status.get(s) != "accepted"]
     if todo:
@@ -323,7 +334,8 @@ def next_action(root, settings, ticket, plan, log, approval):
     open_items = ci.check_diff_review(root, ticket, base, "HEAD", settings.max_fix_rounds) if base else []
     if any(re.search(r"no diff review|not a commit on this branch|changed after the reviewed", e)
            for e in open_items):
-        return None, ("run the reviewer in a new session (\"Use the reviewer agent to review the diff\") and let "
+        return ("agent", "reviewer", "Review the diff of ticket %s." % ticket.id), (
+                      "run the reviewer in a new session (\"Use the reviewer agent to review the diff\") and let "
                       "it commit review.md. Findings marked `fix` go back with " + reopen)
     if open_items:
         return None, ("the review leaves %d open (%s). A `fix` finding: %s. A `decide` finding: write the "
@@ -667,7 +679,7 @@ def advance(root):
     settings, ticket, plan = _ticket_with_plan(root)
     approval = tk.plan_approval(root, ticket) if plan.tier in ("T1", "T2") else (True, "not needed for T0")
     action, text = next_action(root, settings, ticket, plan, ticket.log(), approval)
-    if action is None:
+    if action is None or action[0] in ("agent", "accept"):
         print("next: %s" % text)
         return 0
     if action[0] == "submit":
@@ -715,4 +727,67 @@ def tickets(root):
                                                  _turn(plan, log), path))
     print("\n%sResume one from anywhere in the repository with `-t`: `./devgent next -t %s`"
           % ("* this checkout. " if here is not None else "", rows[-1][0].id))
+    return 0
+
+
+def _launch(root, settings, role, task, show_only=False):
+    """Start `role` on `task` in its own session, in the ticket's worktree. DEVGENT_ROLE makes
+    the hook hold that session to the role even when the CLI does not report the agent."""
+    argv = [part.replace("{agent}", role).replace("{prompt}", task) for part in settings.launch_command]
+    print("\n%s: %s\n  cd %s && DEVGENT_ROLE=%s %s"
+          % (role, task, root, role, " ".join(shlex.quote(part) for part in argv)))
+    if show_only:
+        return 0
+    try:
+        return subprocess.call(argv, cwd=root, env=dict(os.environ, DEVGENT_ROLE=role))
+    except OSError as exc:
+        raise FlowError("cannot start `%s` (%s). Set `launch.command` in %s to how an agent session starts "
+                        "on this machine, or hand the task above to the %s agent yourself"
+                        % (argv[0], type(exc).__name__, config.SETTINGS_PATH, role))
+
+
+def go(root, ticket_id=None, show_only=False):
+    """Carry the ticket forward until a person is needed: run each mechanical step, start the
+    agent whose turn it is in a session of its own, and ask the driver for each slice. With
+    `show_only`, print the first agent command instead of running it."""
+    settings = config.load_settings(root)
+    if tk.resolve_ticket(root, settings) is None and ticket_id:
+        # no ticket yet: triage comes first, and the scout needs no ticket folder
+        _launch(root, settings, "scout", "Triage ticket %s: propose a tier and list the files it will "
+                                         "change." % ticket_id, show_only)
+        print("\nnext: `./devgent start %s --paths <the files the scout listed>`, then `./devgent go` in "
+              "the worktree it creates" % ticket_id)
+        return 0
+    settings, ticket, plan = _ticket_with_plan(root)
+    last = None
+    for _ in range(50):  # a ticket has far fewer steps; this only stops a loop that cannot end
+        plan, log = ticket.plan(), ticket.log()
+        approval = tk.plan_approval(root, ticket) if plan.tier in ("T1", "T2") else (True, "not needed for T0")
+        action, text = next_action(root, settings, ticket, plan, log, approval)
+        if action is None or action == last:  # a person's turn, or the last step moved nothing
+            print("\nnext: %s" % text)
+            return 0
+        last = action
+        if action[0] == "agent":
+            _launch(root, settings, action[1], action[2], show_only)
+            if show_only:
+                return 0
+        elif action[0] == "accept":
+            slice_id = action[1]
+            print("\n%s is ready for your read: %s" % (slice_id, plan.slice_info.get(slice_id, {}).get("goal", "")))
+            if slice_id in log.reports:
+                print("  report: %s" % log.reports[slice_id])
+            print("  its commits: git log --grep 'Slice: %s' -p" % slice_id)
+            if show_only or _ask("Accept %s and go on? [y/N] " % slice_id).lower() not in ("y", "yes"):
+                print("\nnext: %s" % text)
+                return 0
+            slice_step(root, "accept", slice_id)
+        elif action[0] == "submit":
+            submit(root)
+        elif action[0] == "ready":
+            return ready(root)
+        elif action[0] == "slice-start":
+            slice_step(root, "start", action[1])
+        else:
+            set_state(root, action[1], "")
     return 0

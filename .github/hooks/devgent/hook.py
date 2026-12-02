@@ -52,7 +52,7 @@ DANGEROUS = [
     ("overriding a gate, accepting a slice, answering a decision or changing the kit",
      r"\bdevgent(\.cmd)?[\"']?\s+(override|update|install|models|answer|dispose|slice\s+accept)\b"),
     ("sending the ticket to GitHub or approving it, which a person confirms",
-     r"\bdevgent(\.cmd)?[\"']?\s+(next|submit|approve|ready)\b"),
+     r"\bdevgent(\.cmd)?[\"']?\s+(go|next|submit|approve|ready)\b"),
     ("opening onboarding", r"\bdevgent(\.cmd)?[\"']?\s+onboard\b(?!\s+--report\s*$)"),
     ("reopening an accepted slice", r"\bdevgent(\.cmd)?[\"']?\s+slice\b%s--reopen\b" % _SEG),
     ("writing a human-only log entry",

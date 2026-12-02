@@ -225,7 +225,7 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual((sparse.slice_cap, sparse.artifact_root, sparse.max_fix_rounds), (100, "docs/agent-work", 2))
         self.assertEqual(sparse.production_paths, ["**/src/main/**"])
         self.assertEqual(sorted(sparse.defaulted), [
-            "ai_share.trailer", "artifact_root", "investigation.dir", "investigation.source",
+            "ai_share.trailer", "artifact_root", "investigation.dir", "investigation.source", "launch.command",
             "review.max_fix_rounds", "review.max_plan_objections", "scratch.dir",
             "slice.max_production_lines", "slice.production_paths", "slice.test_paths", "tracker.source"])
         self.assertEqual((sparse.ai_trailer, sparse.pr_labels, sparse.models, sparse.ticket_source),
@@ -1136,6 +1136,69 @@ class RepoTest(unittest.TestCase):
         self.assertEqual([c[:3] for c in sent], [["git", "push", "-u"], ["gh", "pr", "edit"], ["gh", "pr", "ready"]])
         self.assertIn("mark pull request #7 ready for review", text)
 
+    # ---- go: the CLI starts the agent whose turn it is ------------------------
+
+    def test_go_starts_each_agent_and_asks_for_each_slice(self):
+        self.origin()
+        self.ticket(log=self.APPROVED_LOG)
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        launched = []
+
+        def agent(root, settings, role, task, show_only=False):
+            """Stands in for the session: the implementer commits its slice and hands it over."""
+            launched.append((role, task))
+            slice_id = re.search(r"S-\d+", task).group(0)
+            self.write(ticket.plan().slices[slice_id][0], "class X {}\n")
+            self.git("add", "-A")
+            self.git("commit", "-q", "-m", "%s\n\nSlice: %s" % (slice_id, slice_id))
+            flow.slice_step(root, "review", slice_id, message="done")
+
+        real, flow._launch = flow._launch, agent
+        self.addCleanup(setattr, flow, "_launch", real)
+        # S-01: started, built, accepted on a yes; S-02: started, built, left for the driver on a no
+        code, _, text = self.conduct(flow.go, ["y", "n"], approved=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(launched, [("implementer", "Build slice S-01 of ticket ABC-1."),
+                                    ("implementer", "Build slice S-02 of ticket ABC-1.")])
+        self.assertEqual(ticket.log().slice_status, {"S-01": "accepted", "S-02": "awaiting-review"})
+        self.assertIn("S-01 is ready for your read: validation", text)
+        self.assertIn("report: done", text)
+        self.assertIn("next: review S-02", text)
+        # an agent that moves nothing is not started twice
+        flow._launch = lambda root, settings, role, task, show_only=False: launched.append((role, task))
+        flow.slice_step(self.root, "start", "S-02")
+        del launched[:]
+        self.conduct(flow.go, approved=True)
+        self.assertEqual(len(launched), 1)
+
+    def test_go_print_and_launch_command(self):
+        self.ticket(log=self.APPROVED_LOG)
+        flow.slice_step(self.root, "start", "S-01")
+        before = tk.Ticket(self.root, self.settings, "ABC-1").read("log.md")
+        code, _, text = self.conduct(lambda root: flow.go(root, show_only=True), approved=True)
+        self.assertIn("DEVGENT_ROLE=implementer copilot --agent implementer -i 'Build slice S-01 of ticket ABC-1.'",
+                      text)
+        self.assertEqual(tk.Ticket(self.root, self.settings, "ABC-1").read("log.md"), before)
+        # the session runs in the ticket's folder, held to its role
+        self.settings.launch_command = ["sh", "-c", 'printf "%s %s" "$DEVGENT_ROLE" "$1" > launched.txt', "x",
+                                        "{agent}:{prompt}"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            flow._launch(self.root, self.settings, "reviewer", "Review the diff.")
+            with open(os.path.join(self.root, "launched.txt")) as fh:
+                self.assertEqual(fh.read(), "reviewer reviewer:Review the diff.")
+            self.settings.launch_command = ["no-such-agent-cli", "{prompt}"]
+            with self.assertRaises(flow.FlowError) as ctx:
+                flow._launch(self.root, self.settings, "scout", "Triage.")
+        self.assertIn("launch.command", str(ctx.exception))
+        with self.assertRaises(config.ConfigError):
+            config.load_settings(self.root, "tier_rules: []\nlaunch:\n  command: copilot --agent {agent}\n")
+        # no ticket yet: go starts the scout and names the next command
+        self.commit("work in progress")
+        self.git("checkout", "-q", "main")
+        code, text = self.run_cli("go", "XYZ-9", "--print")
+        self.assertIn("DEVGENT_ROLE=scout copilot --agent scout -i 'Triage ticket XYZ-9", text)
+        self.assertIn("./devgent start XYZ-9 --paths", text)
+
     # ---- discover, resume, stats ---------------------------------------------
 
     def test_log_entries_carry_a_time_and_old_ones_still_parse(self):
@@ -1230,7 +1293,7 @@ class RepoTest(unittest.TestCase):
 
     def test_agents_cannot_send_or_approve_the_ticket(self):
         self.ticket()
-        for command in ("next", "submit", "approve", "ready", "dispose O-01 accepted"):
+        for command in ("go", "next", "submit", "approve", "ready", "dispose O-01 accepted"):
             self.assertIn("dangerous-action", self.pre("bash", {"command": "./devgent " + command}), command)
         self.assertIsNone(self.pre("bash", {"command": "./devgent status"}))
 
