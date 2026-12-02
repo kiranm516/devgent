@@ -10,6 +10,33 @@ update never requires one unless this file says so.
 Settings: none required. A plan already in flight must name a class on every scenario row to
 pass `structure`: add a `Class` column to its scenario table (see "The ticket page" below).
 
+### One command per handoff
+
+Fewer steps between a ticket and its pull request. Every older command still works, and
+approving on GitHub by hand is unchanged.
+
+- New: `./devgent next` runs the driver's mechanical step that is due (`submit`, starting the
+  next slice, `ready`), or says whose turn it is and the prompt for the agent.
+- New: `./devgent submit` commits the ticket folder, runs the gates, pushes and opens the pull
+  request (a draft for T1 and T2) with the ticket's summary as its description.
+- New: `./devgent approve` is the approver's step in one command: it asks for each open answer
+  and disposition, commits, pushes and submits the approving review. `./devgent dispose O-01
+  accepted|rejected|deferred [reason or owner]` writes one disposition, as `answer` writes one
+  answer.
+- New: `./devgent ready` runs the gates as CI does for a ready pull request, pushes, refreshes
+  the description and marks the pull request ready. It refuses while a gate fails.
+- These four list what they are about to send to GitHub and wait for a yes at a terminal; the
+  local commit of the ticket folder needs no question. The hook blocks agents from `next`,
+  `submit`, `approve`, `ready` and `dispose`.
+- `./devgent start <id> --paths <files>` takes the tier from the path floor for the files the
+  scout listed; `--tier` is now optional and is raised to the floor when it is below it. Joining
+  a ticket that already exists needs neither.
+- **Behaviour change:** accepting the last slice sets the state to `IN_REVIEW`, so the `review`
+  gate starts to apply then instead of when the driver set the state by hand.
+- `./devgent status` no longer calls a plan "not ready for approval" because the approver's
+  answers or dispositions are open: it points to `submit`. The `gh pr create` hint it printed
+  is gone; `submit` adds the `pr.labels`.
+
 ### The ticket page
 
 - `./devgent view` replaces the requirement-to-test drawing with two views. **Behaviour** shows

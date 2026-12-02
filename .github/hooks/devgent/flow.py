@@ -1,10 +1,17 @@
-"""Driver commands: start a ticket, move slices and state, record overrides,
-and show where the ticket stands and what to do next."""
+"""Driver and approver commands: start a ticket, move slices and state, record overrides and
+answers, send the ticket to GitHub, and show where the ticket stands and what to do next."""
+import json
 import os
 import re
+import subprocess
+import sys
 import time
 
-from . import ci, config, ticket as tk
+from . import ci, config, ticket as tk, view
+
+# structure errors only the approver can clear: the plan is ready to send while these are open
+APPROVER_OWNED = re.compile(r"has no approver's answer|needs a disposition|rejected without a reason"
+                            r"|deferred without a named person")
 
 
 class FlowError(Exception):
@@ -39,7 +46,26 @@ def _set_state(ticket, state, reason):
     ticket.append_log("state %s -> %s%s" % (old, state, ": " + reason if reason else ""))
 
 
-def start(root, ticket_id, tier, here=False, path=None):
+def _triage_tier(root, settings, tier, paths):
+    """The tier a new ticket starts at: the path floor for `paths` (the files the scout listed),
+    or `tier` when it is higher. A tier below the floor is raised, never taken."""
+    if not paths:
+        if not tier:
+            raise FlowError("a new ticket needs a tier: pass `--paths <files the scout listed>` to take the "
+                            "path floor, or `--tier T0|T1|T2`")
+        return tier
+    changes = [(p.replace(os.sep, "/"), not os.path.exists(os.path.join(root, p))) for p in paths]
+    floor, reasons = settings.tier_floor(changes)
+    chosen = tier if tier and config.tier_at_least(tier, floor) else floor
+    print("tier %s (path floor %s)" % (chosen, floor))
+    print("\n".join("  " + r for r in reasons) or "  no path rule matches these files")
+    if tier and tier != chosen:
+        print("  --tier %s is below the floor: only a human lowers a tier, with "
+              "`./devgent override tier-floor <reason>`" % tier)
+    return chosen
+
+
+def start(root, ticket_id, tier=None, here=False, path=None, paths=None):
     """Create the ticket's worktree and branch (unless already on its branch) and scaffold its folder.
 
     The default is one git worktree per ticket, so several tickets can be worked on at once:
@@ -57,6 +83,7 @@ def start(root, ticket_id, tier, here=False, path=None):
     tk.git_exclude(root, "/%s/" % settings.scratch_dir, "scratch files; never commit them")
     branch = tk.git(root, "rev-parse", "--abbrev-ref", "HEAD", check=False)
     if tk._names(ticket_id, branch) or here:
+        tier = _triage_tier(root, settings, tier, paths)
         if not tk._names(ticket_id, branch):
             tk.git(root, "switch", "-c", ticket_id)
             print("switched to new branch %s" % ticket_id)
@@ -71,10 +98,15 @@ def start(root, ticket_id, tier, here=False, path=None):
     dest = os.path.abspath(path) if path else tk.worktree_path(root, settings, ticket_id)
     if os.path.exists(dest):
         raise FlowError("%s already exists; remove it or pass --path" % dest)
-    if tk.git(root, "rev-parse", "--verify", "--quiet", "refs/heads/" + ticket_id, check=False):
+    local = tk.git(root, "rev-parse", "--verify", "--quiet", "refs/heads/" + ticket_id, check=False)
+    remote = tk.git(root, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/" + ticket_id, check=False)
+    # joining a ticket whose folder is on its branch already needs no tier: the plan carries it
+    if not ((local or remote) and tk.git(root, "ls-tree", "--name-only", local or remote, "--", folder, check=False)):
+        tier = _triage_tier(root, settings, tier, paths)
+    if local:
         origin = "existing branch %s" % ticket_id
         tk.git(root, "worktree", "add", dest, ticket_id)
-    elif tk.git(root, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/" + ticket_id, check=False):
+    elif remote:
         origin = "origin/%s" % ticket_id
         tk.git(root, "worktree", "add", "--track", "-b", ticket_id, dest, "origin/" + ticket_id)
     else:
@@ -162,6 +194,9 @@ def slice_step(root, action, slice_id, message=None, reopen=None):
         raise FlowError("log.md did not take the entry (%s is %s, expected %s); check the end of %s"
                         % (slice_id, now, expected, ticket.rel("log.md")))
     print("%s: %s" % (slice_id, now))
+    if action == "accept" and all(ticket.log().slice_status.get(s) == "accepted" for s in plan.slices):
+        _set_state(ticket, "IN_REVIEW", "all slices accepted")
+        print("all slices are accepted: state IN_REVIEW. Run the reviewer on the diff, in a new session")
 
 
 def set_state(root, state, reason):
@@ -195,7 +230,7 @@ def override(root, gate, reason):
           % ticket.rel("log.md"))
 
 
-def answer(root, decision_id, text):
+def answer(root, decision_id, text, quiet=False):
     """Write the approver's answer on a decision's `- Answer:` line in plan.md."""
     _, ticket = _active(root)
     decision_id = decision_id.upper()
@@ -233,13 +268,16 @@ def answer(root, decision_id, text):
     with open(path, "w", encoding="utf-8", newline="") as fh:
         fh.write("\n".join(lines))
     print("%s: %s" % (decision_id, entry[len("- Answer: "):]))
-    print("commit plan.md before approving: any change to it cancels an earlier approval")
+    if not quiet:
+        print("commit plan.md before approving: any change to it cancels an earlier approval "
+              "(`./devgent approve` does both)")
 
 
-def next_step(root, settings, ticket, plan, log, approval):
-    """One sentence: what the driver should do now."""
+def next_action(root, settings, ticket, plan, log, approval):
+    """(action, text). `action` is the mechanical step `./devgent next` runs, or None when the
+    next step belongs to an agent or a person; `text` is one sentence on what to do either way."""
     if plan is None:
-        return "plan.md is missing; restore it or start again with `./devgent start`"
+        return None, "plan.md is missing; restore it or start again with `./devgent start`"
     if log.state in ("BLOCKED", "ABANDONED", "DONE", "APPROVED"):
         text = {"BLOCKED": "blocked: resolve the question in log.md, then `./devgent state <STATE>`",
                 "ABANDONED": "nothing: the ticket was abandoned",
@@ -249,39 +287,53 @@ def next_step(root, settings, ticket, plan, log, approval):
         if log.state in ("DONE", "ABANDONED") and tk.is_linked_worktree(root):
             text += ("; its worktree can go: `git -C %s worktree remove %s`"
                      % (tk.main_worktree(root), root))
-        return text
+        return None, text
     errors = tk.check_plan_structure(plan)
     if plan.tier == "T0":
         if errors:
-            return "fill in the task note (%s)" % "; ".join(errors)
-        return "make the change, commit, and open a pull request for normal review (`%s`)" % pr_create(settings, "")
+            return None, "fill in the task note (%s)" % "; ".join(errors)
+        return None, ("make the change and commit it, then `./devgent submit` pushes the branch and opens "
+                      "the pull request for normal review")
     errors += tk.check_review_structure(ticket.read("review.md"), settings)
     if not approval[0]:
-        if errors:
-            return ("the plan is not ready for approval (%d issues; `./devgent check` lists them once "
-                    "the ticket folder is committed). First: %s" % (len(errors), errors[0]))
-        return ("commit the plan, open a draft PR (`%s`) and ask the approver "
-                "for an approving review. Detail: %s" % (pr_create(settings), approval[1]))
+        authors = [e for e in errors if not APPROVER_OWNED.search(e)]
+        if authors:
+            return None, ("the plan is not ready for approval (%d issues; `./devgent check` lists them once "
+                          "the ticket folder is committed). First: %s" % (len(authors), authors[0]))
+        return ("submit",), ("`./devgent submit` commits the plan and opens the draft PR. The approver then runs "
+                             "`./devgent approve`, or answers with `./devgent answer`, pushes and approves on "
+                             "GitHub. Detail: %s" % approval[1])
     active, waiting = log.active_slices(), log.awaiting_review()
     if active:
-        return ("the implementer is on %s. When its commit is in: `./devgent slice review %s`"
-                % (active[0], active[0]))
+        return None, ("the implementer is on %s (\"Use the implementer agent to build %s\"). When its commit "
+                      "is in: `./devgent slice review %s`" % (active[0], active[0], active[0]))
     if waiting:
-        return ("review %s, then `./devgent slice accept %s` (or `./devgent slice start %s` for a fix round)"
-                % (waiting[0], waiting[0], waiting[0]))
+        return None, ("review %s, then `./devgent slice accept %s` (or `./devgent slice start %s` for a fix round)"
+                      % (waiting[0], waiting[0], waiting[0]))
     todo = [s for s in sorted(plan.slices) if log.slice_status.get(s) != "accepted"]
     if todo:
-        return "`./devgent slice start %s`, then hand it to the implementer" % todo[0]
+        return ("slice-start", todo[0]), "`./devgent slice start %s`, then hand it to the implementer" % todo[0]
     if log.state != "IN_REVIEW":
-        return "all slices are accepted: `./devgent state IN_REVIEW`, then run the reviewer on the diff"
-    return ("run `./devgent check`, mark the PR ready and ask the approver to review the diff; "
-            "after approval `./devgent state APPROVED`. If the reviewer left findings to fix: "
-            "`./devgent slice start S-nn --reopen \"<finding ids>\"`, then the implementer")
+        return ("state", "IN_REVIEW"), ("all slices are accepted: `./devgent state IN_REVIEW`, then run the "
+                                        "reviewer on the diff")
+    reopen = "`./devgent slice start S-nn --reopen \"<finding ids>\"`, then the implementer"
+    base = tk.default_base(root)
+    open_items = ci.check_diff_review(root, ticket, base, "HEAD", settings.max_fix_rounds) if base else []
+    if any(re.search(r"no diff review|not a commit on this branch|changed after the reviewed", e)
+           for e in open_items):
+        return None, ("run the reviewer in a new session (\"Use the reviewer agent to review the diff\") and let "
+                      "it commit review.md. Findings marked `fix` go back with " + reopen)
+    if open_items:
+        return None, ("the review leaves %d open (%s). A `fix` finding: %s. A `decide` finding: write the "
+                      "decision in its Status cell in review.md"
+                      % (len(open_items), open_items[0], reopen))
+    return ("ready",), ("`./devgent ready` runs the gates and marks the PR ready, then the approver reviews the "
+                        "diff; after approval `./devgent state APPROVED`")
 
 
-def pr_create(settings, draft=" --draft"):
-    """The command that opens the ticket's pull request, with the labels the settings ask for."""
-    return "gh pr create%s --fill%s" % (draft, "".join(' --label "%s"' % l for l in settings.pr_labels))
+def next_step(root, settings, ticket, plan, log, approval):
+    """One sentence: what the driver should do now."""
+    return next_action(root, settings, ticket, plan, log, approval)[1]
 
 
 def status(root):
@@ -326,4 +378,299 @@ def status(root):
     for gate, text in sorted(log.overrides.items()):
         print("override      %s by %s" % (gate, text))
     print("\nnext: %s" % next_step(root, settings, ticket, plan, log, approval))
+    return 0
+
+
+# --------------------------------------------------------------------------
+# Sending the ticket to GitHub. Committing is local and needs no question; everything that
+# reaches the remote (a push, a pull request, an approving review) is listed first and waits
+# for a person's yes.
+# --------------------------------------------------------------------------
+
+
+def _ask(prompt):
+    if not sys.stdin.isatty():
+        raise FlowError("this step asks a person and needs a terminal; nothing was sent")
+    try:
+        return input(prompt).strip()
+    except EOFError:
+        return ""
+
+
+def _confirm(operations):
+    print("\nThis will, on GitHub:")
+    for op in operations:
+        print("  - " + op)
+    if _ask("Go ahead? [y/N] ").lower() not in ("y", "yes"):
+        raise FlowError("stopped: nothing was sent")
+
+
+def _run(root, argv, stdin=None):
+    """Run a git or gh command that talks to the remote; its output, or a FlowError with why it failed."""
+    name = " ".join(argv[:3])
+    try:
+        proc = subprocess.run(argv, cwd=root, input=stdin, timeout=180, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, universal_newlines=True)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise FlowError("`%s` did not run (%s)" % (name, type(exc).__name__))
+    if proc.returncode:
+        raise FlowError("`%s` failed: %s" % (name, proc.stderr.strip() or proc.stdout.strip()))
+    return proc.stdout.strip()
+
+
+def _pull_request(root):
+    """The branch's pull request as {number, url, isDraft}, or None when it has none."""
+    out, err = tk._gh(root, "pr", "view", "--json", "number,url,isDraft")
+    if err:
+        if err.startswith("gh unavailable"):
+            raise FlowError("this step needs the `gh` CLI, installed and logged in: %s" % err)
+        return None
+    return json.loads(out)
+
+
+def _branch(root):
+    branch = tk.git(root, "rev-parse", "--abbrev-ref", "HEAD", check=False)
+    default = (tk.default_base(root) or "").split("/")[-1]
+    if branch in ("HEAD", "main", "master", default):
+        raise FlowError("this checkout is on %s, not on a ticket's branch" % branch)
+    return branch
+
+
+def _unpushed(root):
+    if not tk.git(root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}", check=False):
+        return True
+    return tk.git(root, "rev-list", "--count", "@{u}..HEAD", check=False) not in ("", "0")
+
+
+def _commit_record(root, ticket, plan, what=None):
+    """Commit what changed in the ticket folder, and nothing else. True if there was something."""
+    dirty = tk.git(root, "status", "--porcelain", "--untracked-files=all", "--", ticket.dir, check=False)
+    if not dirty:
+        return False
+    if what is None:
+        what = "ticket record"
+        if "plan.md" in dirty:
+            what = "task note" if plan.tier == "T0" else "plan v%s" % plan.version
+    tk.git(root, "add", "--", ticket.dir)
+    tk.git(root, "commit", "-q", "-m", "%s: %s" % (ticket.id, what), "--", ticket.dir)
+    print("committed %s (%s: %s)" % (ticket.dir, ticket.id, what))
+    return True
+
+
+def _gates(root, ready=False):
+    base = tk.default_base(root)
+    if not base:
+        raise FlowError("no base ref found to run the gates against")
+    report = ci.run(root, base, "HEAD", ready=ready)
+    print(report.text())
+    return report
+
+
+def _ticket_with_plan(root):
+    settings, ticket = _active(root)
+    plan = ticket.plan()
+    if plan is None:
+        raise FlowError("%s is missing" % ticket.rel("plan.md"))
+    return settings, ticket, plan
+
+
+def submit(root):
+    """Commit the ticket folder, run the gates, push the branch and open the pull request (a draft
+    for T1 and T2), with the ticket's summary as its description."""
+    settings, ticket, plan = _ticket_with_plan(root)
+    branch = _branch(root)
+    _commit_record(root, ticket, plan)
+    report = _gates(root)
+    pr, push = _pull_request(root), _unpushed(root)
+    draft = plan.tier != "T0"
+    operations = ["push branch %s to origin" % branch] if push else []
+    if pr is None:
+        labels = "".join(', labelled "%s"' % l for l in settings.pr_labels)
+        operations.append("open a %spull request for it%s" % ("draft " if draft else "", labels))
+    elif push:
+        operations.append("rewrite the description of pull request #%s from the ticket" % pr["number"])
+    if not operations:
+        print("\nnothing to send: %s is up to date" % pr["url"])
+    else:
+        if report.failed:
+            print("\nnote: gates fail above. Before plan approval the approver's answers and dispositions "
+                  "are expected to be open; anything else is yours to fix.")
+        _confirm(operations)
+        if push:
+            _run(root, ["git", "push", "-u", "origin", branch])
+        body = view.markdown(settings, ticket)
+        if pr is None:
+            argv = ["gh", "pr", "create", "--fill", "--body-file", "-"] + (["--draft"] if draft else [])
+            for label in settings.pr_labels:
+                argv += ["--label", label]
+            print(_run(root, argv, stdin=body))
+        elif push:
+            _run(root, ["gh", "pr", "edit", "--body-file", "-"], stdin=body)
+            print("updated %s" % pr["url"])
+    if draft and not tk.plan_approval(root, ticket)[0]:
+        print("next: the approver runs `./devgent approve` in a checkout of %s (`./devgent start %s` makes "
+              "one), or answers with `./devgent answer`, commits, pushes and approves on GitHub"
+              % (branch, ticket.id))
+    return 0
+
+
+def ready(root):
+    """Run the gates as CI will for a pull request that is ready, then push, refresh the
+    description and take the pull request out of draft."""
+    settings, ticket, plan = _ticket_with_plan(root)
+    branch = _branch(root)
+    pr = _pull_request(root)
+    if pr is None:
+        raise FlowError("this branch has no pull request yet: `./devgent submit` opens it")
+    _commit_record(root, ticket, plan)
+    if _gates(root, ready=True).failed:
+        raise FlowError("the gates fail, so the pull request stays as it is: fix what they name and run "
+                        "`./devgent ready` again")
+    push = _unpushed(root)
+    operations = ["push branch %s to origin" % branch] if push else []
+    operations.append("rewrite the description of pull request #%s from the ticket" % pr["number"])
+    if pr.get("isDraft"):
+        operations.append("mark pull request #%s ready for review" % pr["number"])
+    _confirm(operations)
+    if push:
+        _run(root, ["git", "push", "-u", "origin", branch])
+    _run(root, ["gh", "pr", "edit", "--body-file", "-"], stdin=view.markdown(settings, ticket))
+    if pr.get("isDraft"):
+        _run(root, ["gh", "pr", "ready"])
+    print("ready: %s\nnext: the approver reviews the diff; after approval `./devgent state APPROVED`" % pr["url"])
+    return 0
+
+
+def dispose(root, objection_id, disposition, note=""):
+    """Write the approver's disposition of a plan objection into its row in review.md."""
+    _, ticket = _active(root)
+    objection_id, note = objection_id.upper(), " ".join(note.split())
+    matches = [d for d in tk.DISPOSITIONS if disposition and d.startswith(disposition.lower())]
+    if len(matches) != 1:
+        raise FlowError("a disposition is one of: %s" % ", ".join(tk.DISPOSITIONS))
+    disposition = matches[0]
+    if disposition == "rejected" and not note:
+        raise FlowError("a rejected objection needs a reason")
+    if disposition == "deferred" and not note:
+        raise FlowError("a deferred objection needs a named person")
+    path = os.path.join(root, ticket.rel("review.md"))
+    try:
+        with open(path, encoding="utf-8", newline="") as fh:
+            lines = fh.read().split("\n")
+    except OSError:
+        raise FlowError("%s is missing" % ticket.rel("review.md"))
+    header = None
+    for i, line in enumerate(lines):
+        if not line.strip().startswith("|"):
+            header = None
+            continue
+        cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
+        if header is None:
+            header = [c.lower() for c in cells]
+        elif "disposition" in header and re.fullmatch(r"\W*%s\W*" % re.escape(objection_id), cells[0]):
+            cells += [""] * (len(header) - len(cells))
+            cells[header.index("disposition")] = disposition
+            if note and "reason or owner" in header:
+                cells[header.index("reason or owner")] = note.replace("|", "\\|")
+            lines[i] = "| %s |" % " | ".join(cells) + ("\r" if line.endswith("\r") else "")
+            with open(path, "w", encoding="utf-8", newline="") as fh:
+                fh.write("\n".join(lines))
+            print("%s: %s%s" % (objection_id, disposition, " (%s)" % note if note else ""))
+            return
+    raise FlowError("%s is not an objection in the `## Plan objections` table of review.md" % objection_id)
+
+
+def _open_items(settings, ticket):
+    """(author's, approver's) open structure errors of the plan and its challenge."""
+    errors = tk.check_plan_structure(ticket.plan())
+    errors += tk.check_review_structure(ticket.read("review.md"), settings)
+    return ([e for e in errors if not APPROVER_OWNED.search(e)],
+            [e for e in errors if APPROVER_OWNED.search(e)])
+
+
+def approve(root):
+    """The approver's step in one command: answer each open decision, give each objection a
+    disposition, commit, push, and submit the approving review. Approving on GitHub by hand,
+    after `./devgent answer`, stays equally valid."""
+    settings, ticket, plan = _ticket_with_plan(root)
+    if plan.tier == "T0":
+        raise FlowError("a T0 ticket has no plan approval: the pull request's normal review covers it")
+    branch = _branch(root)
+    pr = _pull_request(root)
+    if pr is None:
+        raise FlowError("this branch has no pull request yet: the driver runs `./devgent submit` first")
+    authors, _ = _open_items(settings, ticket)
+    if authors:
+        print("note: the plan has %d open issues its author owns; `structure` fails in CI until they are "
+              "fixed, and fixing them changes plan.md, which cancels an approval:" % len(authors))
+        print("\n".join("  - " + e for e in authors[:5]))
+    for d in plan.decisions:
+        if not tk._blank(d.get("answer", "")):
+            continue
+        print("\n%s: %s" % (d["id"], d["title"]))
+        if d.get("why a human"):
+            print("  why a human: %s" % d["why a human"])
+        for letter, text in d["options"]:
+            print("  %s: %s" % (letter, text))
+        print("  recommendation: %s" % d.get("recommendation", "none"))
+        text = _ask("Answer for %s (an option letter, then any note; Enter leaves it open): " % d["id"])
+        if text:
+            answer(root, d["id"], text, quiet=True)
+    review = tk.sections(tk.strip_comments(ticket.read("review.md") or "")).get("plan objections", "")
+    for row in tk.table_rows(review):
+        oid = re.search(r"O-\d+", row.get("id", ""))
+        if not oid or row.get("disposition", "").strip().strip("*_`").lower() in tk.DISPOSITIONS:
+            continue
+        print("\n%s: %s" % (oid.group(0), row.get("objection", "")))
+        while True:
+            text = _ask("Disposition for %s (accepted | rejected <reason> | deferred <person>; "
+                        "Enter leaves it open): " % oid.group(0))
+            if not text:
+                break
+            word, _, note = text.partition(" ")
+            try:
+                dispose(root, oid.group(0), word, note)
+                break
+            except FlowError as exc:
+                print("  %s" % exc)
+    _, left = _open_items(settings, ticket)
+    if left:
+        raise FlowError("not approved, %d still open (what you entered is saved, not committed):\n  - %s\n"
+                        "Run `./devgent approve` again" % (len(left), "\n  - ".join(left)))
+    _commit_record(root, ticket, plan, "answers and dispositions")
+    push = _unpushed(root)
+    operations = ["push branch %s to origin" % branch] if push else []
+    operations.append("submit your approving review on pull request #%s" % pr["number"])
+    _confirm(operations)
+    if push:
+        _run(root, ["git", "push", "-u", "origin", branch])
+    try:
+        _run(root, ["gh", "pr", "review", "--approve", "--body",
+                    "Plan v%s approved; the decisions are answered in plan.md." % ticket.plan().version])
+    except FlowError as exc:
+        if "own pull request" in str(exc):
+            raise FlowError("%s\nGitHub does not let a pull request's author approve it. The answers are "
+                            "pushed, so the second person can approve on GitHub." % exc)
+        raise
+    print("approved: %s\nnext: the driver runs `./devgent next` to start the first slice" % pr["url"])
+    return 0
+
+
+def advance(root):
+    """`./devgent next`: run the mechanical step that is due, or say whose turn it is."""
+    settings, ticket, plan = _ticket_with_plan(root)
+    approval = tk.plan_approval(root, ticket) if plan.tier in ("T1", "T2") else (True, "not needed for T0")
+    action, text = next_action(root, settings, ticket, plan, ticket.log(), approval)
+    if action is None:
+        print("next: %s" % text)
+        return 0
+    if action[0] == "submit":
+        return submit(root)
+    if action[0] == "ready":
+        return ready(root)
+    if action[0] == "slice-start":
+        slice_step(root, "start", action[1])
+    else:
+        set_state(root, action[1], "")
+    print("next: %s" % next_step(root, settings, ticket, ticket.plan(), ticket.log(), approval))
     return 0

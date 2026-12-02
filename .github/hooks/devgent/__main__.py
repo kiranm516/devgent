@@ -2,7 +2,16 @@
 
 Every day
   status                         where the ticket stands and what to do next
-  start <ticket-id> --tier T1    create the ticket's worktree, branch and folder (--here: this checkout)
+  next                           run the step that is due (submit, start the next slice, ready),
+                                 or say whose turn it is
+  start <ticket-id> --paths FILE...  create the ticket's worktree, branch and folder at the tier the
+                                 path rules set for those files (--tier T1 names it or raises it;
+                                 --here: this checkout). Joining a ticket that exists needs neither
+  submit                         commit the ticket folder, run the gates, push and open the pull
+                                 request (a draft for T1 and T2); asks before anything is sent
+  approve                        the approver: answer the decisions, dispose the objections, commit,
+                                 push and approve the pull request; asks before anything is sent
+  ready                          run the gates, push, and mark the pull request ready for review
   tier [--paths FILE...]         tier floor the path rules set for this branch, or for the files named
   slice start|review|accept S-01 move a slice forward (one at a time)
       review S-01 -m "<report>"  hand a committed slice over, with the implementer's one-line report
@@ -12,6 +21,8 @@ Every day
   view [--open|--md|--business]  the ticket page: needs you, assumptions, behaviour, coverage, slices, drift
                                  (--md: a summary for the pull request, `gh pr edit --body-file -`)
   answer D-01 A [note]           write the approver's answer to a decision into plan.md
+  dispose O-01 accepted|rejected|deferred [reason or owner]
+                                 write the approver's disposition of a plan objection into review.md
   override <gate> <reason>       record a human override of one gate (slice-size:S-03 for one slice)
   share [--since 2026-12-01]     how much of the changed code agents wrote: this branch, or every
                                  pull request merged since a date
@@ -58,7 +69,10 @@ def _parser():
     sub.add_parser("status")
     p = sub.add_parser("start", aliases=["new"])
     p.add_argument("ticket")
-    p.add_argument("--tier", choices=config.TIERS, required=True)
+    p.add_argument("--tier", choices=config.TIERS,
+                   help="the ticket's tier; with --paths, taken only when it is above the path floor")
+    p.add_argument("--paths", nargs="+", metavar="FILE",
+                   help="files the ticket is expected to change: the tier is the path floor for them")
     p.add_argument("--here", action="store_true",
                    help="switch this checkout to the new branch instead of creating a worktree")
     p.add_argument("--path", help="folder for the ticket's worktree (default: next to the main checkout, "
@@ -93,6 +107,12 @@ def _parser():
     p = sub.add_parser("answer")
     p.add_argument("decision")
     p.add_argument("answer", nargs="+")
+    p = sub.add_parser("dispose")
+    p.add_argument("objection")
+    p.add_argument("disposition")
+    p.add_argument("note", nargs="*")
+    for name in ("next", "submit", "approve", "ready"):
+        sub.add_parser(name)
     p = sub.add_parser("override")
     p.add_argument("gate")
     p.add_argument("reason", nargs="+")
@@ -291,7 +311,11 @@ def main(argv=None):
     elif args.cmd == "logs":
         _logs(root, args)
     elif args.cmd in ("start", "new"):
-        flow.start(root, args.ticket, args.tier, here=args.here, path=args.path)
+        flow.start(root, args.ticket, args.tier, here=args.here, path=args.path, paths=args.paths)
+    elif args.cmd in ("next", "submit", "approve", "ready"):
+        return {"next": flow.advance, "submit": flow.submit, "approve": flow.approve, "ready": flow.ready}[args.cmd](root)
+    elif args.cmd == "dispose":
+        flow.dispose(root, args.objection, args.disposition, " ".join(args.note))
     elif args.cmd == "slice":
         if args.message and args.action != "review":
             raise SystemExit("-m goes with `slice review`: it is the implementer's report")

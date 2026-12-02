@@ -136,7 +136,6 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual((tuned.ai_trailer, tuned.pr_labels, tuned.models),
                          (("Assisted-By", "copilot"), ["AI-Adoption"], {"reviewer": "gpt-5 (preview)"}))
         self.assertEqual((tuned.ticket_source, tuned.acceptance_field), ("atlassian-mcp", "customfield_10175"))
-        self.assertEqual(flow.pr_create(tuned), 'gh pr create --draft --fill --label "AI-Adoption"')
         self.assertEqual(tuned.ai_trailers("implementer"),
                          ["Assisted-By: copilot", "AI-Codegen-Source: devgent implementer (Agent Mode)"])
         self.assertEqual(tuned.ai_trailers()[1], "AI-Codegen-Source: devgent <your agent name> (Agent Mode)")
@@ -973,10 +972,12 @@ class RepoTest(unittest.TestCase):
         return flow.next_step(self.root, self.settings, ticket, ticket.plan(), ticket.log(), approval)
 
     def test_next_step_walks_the_workflow(self):
-        self.ticket(answer="")
+        self.write("docs/agent-work/ABC-1/plan.md", plan().replace("## Test matrix", "## Tests"))
         self.assertIn("not ready for approval", self.next())
-        self.ticket()
-        self.assertIn("gh pr create --draft", self.next())
+        # an open answer is the approver's: the plan is ready to send
+        self.ticket(answer="")
+        self.assertIn("./devgent submit", self.next())
+        self.assertIn("./devgent approve", self.next())
         self.assertIn("slice start S-01", self.next(approved=True))
         flow.slice_step(self.root, "start", "S-01")
         self.assertIn("slice review S-01", self.next(approved=True))
@@ -986,9 +987,157 @@ class RepoTest(unittest.TestCase):
         self.assertIn("slice start S-02", self.next(approved=True))
         for step in ("start", "review", "accept"):
             flow.slice_step(self.root, step, "S-02")
-        self.assertIn("state IN_REVIEW", self.next(approved=True))
-        flow.set_state(self.root, "IN_REVIEW", "")
+        # the last accept moves the ticket into review
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        self.assertEqual(ticket.log().state, "IN_REVIEW")
+        self.assertIn("state IMPLEMENTING -> IN_REVIEW: all slices accepted", ticket.read("log.md"))
         self.assertIn("review the diff", self.next(approved=True))
+
+    # ---- one command per handoff: next, submit, approve, ready ---------------
+
+    PR = {"number": 7, "url": "https://example.test/pull/7", "isDraft": True}
+
+    def origin(self):
+        remote = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, remote, True)
+        subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
+        self.git("remote", "add", "origin", remote)
+        self.git("push", "-q", "origin", "main")
+        return remote
+
+    def conduct(self, command, replies=(), pr=None, approved=False):
+        """Run a flow command with a person's replies and GitHub stood in for.
+        Returns (exit code or the error's text, commands sent to the remote, printed text)."""
+        sent, replies = [], list(replies)
+        real = flow._run
+
+        def run(root, argv, stdin=None):
+            sent.append(argv)
+            return real(root, argv, stdin) if argv[0] == "git" else self.PR["url"]
+
+        stand_ins = ((flow, "_run", run), (flow, "_ask", lambda prompt: replies.pop(0) if replies else ""),
+                     (flow, "_pull_request", lambda root: pr),
+                     (tk, "plan_approval", lambda root, ticket, **kw: (approved, "test")))
+        saved = [(module, name, getattr(module, name)) for module, name, _ in stand_ins]
+        for module, name, value in stand_ins:
+            setattr(module, name, value)
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                code = command(self.root)
+        except flow.FlowError as exc:
+            code = str(exc)
+        finally:
+            for module, name, value in saved:
+                setattr(module, name, value)
+        return code, sent, out.getvalue()
+
+    def test_submit_commits_the_record_and_asks_before_sending(self):
+        remote = self.origin()
+        self.ticket(answer="")
+        self.write("docs/agent-work/ABC-1/log.md", "state: PLANNING\n- 2026-12-01 note plan challenged\n")
+        self.write("notes.txt", "not the ticket's\n")
+        code, sent, text = self.conduct(flow.submit, ["n"])
+        self.assertEqual((code, sent), ("stopped: nothing was sent", []))
+        self.assertIn("push branch ABC-1-orders to origin", text)
+        self.assertIn("open a draft pull request", text)
+        # the ticket folder is committed, and nothing else
+        self.assertEqual(self.git("log", "-1", "--format=%s"), "ABC-1: ticket record")
+        self.assertEqual(self.git("status", "--porcelain"), "?? notes.txt")
+        code, sent, text = self.conduct(flow.submit, ["y"])
+        self.assertEqual(code, 0)
+        self.assertEqual(sent[0], ["git", "push", "-u", "origin", "ABC-1-orders"])
+        self.assertEqual(sent[1][:6], ["gh", "pr", "create", "--fill", "--body-file", "-"])
+        self.assertIn("--draft", sent[1])
+        self.assertIn("Decision D-01 has no approver's answer", text)  # the gates ran and were shown
+        self.assertIn("the approver runs `./devgent approve`", text)
+        pushed = subprocess.run(["git", "-C", remote, "rev-parse", "ABC-1-orders"], check=True,
+                                stdout=subprocess.PIPE, universal_newlines=True).stdout.strip()
+        self.assertEqual(pushed, self.git("rev-parse", "HEAD"))
+        # nothing new: no question, nothing sent
+        code, sent, text = self.conduct(flow.submit, [], pr=self.PR)
+        self.assertEqual((code, sent), (0, []))
+        self.assertIn("nothing to send", text)
+        # a T0 pull request is not a draft
+        self.write("docs/agent-work/ABC-1/plan.md",
+                   "---\nticket: ABC-1\ntier: T0\nplan_version: 1\n---\n## Goal\nx\n## Files\ny\n## Checks\nz\n")
+        code, sent, _ = self.conduct(flow.submit, ["y"])
+        self.assertEqual(self.git("log", "-1", "--format=%s"), "ABC-1: task note")
+        self.assertNotIn("--draft", sent[1])
+
+    def test_approve_answers_disposes_and_approves_after_a_yes(self):
+        self.origin()
+        self.ticket(answer="")
+        self.write("docs/agent-work/ABC-1/review.md", review(disposition=""))
+        self.commit("challenge")
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        self.assertIn("no pull request yet", self.conduct(flow.approve)[0])
+        # left open: saved, not approved, nothing sent
+        code, sent, text = self.conduct(flow.approve, ["B, guests only", ""], pr=self.PR)
+        self.assertIn("not approved, 1 still open", code)
+        self.assertEqual(sent, [])
+        self.assertIn("A: Reject with 400.", text)
+        self.assertIn("recommendation: A, because", text)
+        self.assertEqual(ticket.plan().decisions[0]["answer"], "B, guests only")
+        # a rejection without a reason is asked again; then the person says yes
+        code, sent, text = self.conduct(flow.approve, ["rejected", "rej out of scope | for now", "y"], pr=self.PR)
+        self.assertEqual(code, 0)
+        self.assertIn("a rejected objection needs a reason", text)
+        self.assertIn("| O-01 | No timeout scenario | rejected | out of scope \\| for now |", ticket.read("review.md"))
+        self.assertEqual(tk.check_review_structure(ticket.read("review.md"), self.settings), [])
+        self.assertEqual(self.git("log", "-1", "--format=%s"), "ABC-1: answers and dispositions")
+        self.assertEqual([c[:4] for c in sent], [["git", "push", "-u", "origin"], ["gh", "pr", "review", "--approve"]])
+        self.write("docs/agent-work/ABC-1/plan.md", plan("T0"))
+        self.assertIn("no plan approval", self.conduct(flow.approve, pr=self.PR)[0])
+
+    def test_dispose_writes_one_objection_row(self):
+        self.ticket()
+        self.write("docs/agent-work/ABC-1/review.md", review(disposition=""))
+        code, text = self.run_cli("dispose", "o-01", "deferred", "Ana,", "next", "sprint")
+        self.assertEqual((code, text), (0, "O-01: deferred (Ana, next sprint)\n"))
+        for args in (("O-09", "accepted"), ("O-01", "maybe"), ("O-01", "deferred")):
+            with self.assertRaises(flow.FlowError):
+                flow.dispose(self.root, *args)
+
+    def test_next_runs_the_step_that_is_due(self):
+        self.origin()
+        self.ticket(log=self.APPROVED_LOG)
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        # not approved: next is submit, which asks first
+        code, sent, text = self.conduct(flow.advance, ["n"])
+        self.assertEqual((code, sent), ("stopped: nothing was sent", []))
+        # approved: next starts the slice and names the agent to hand it to
+        code, sent, text = self.conduct(flow.advance, approved=True)
+        self.assertEqual((code, sent, ticket.log().active_slices()), (0, [], ["S-01"]))
+        self.assertIn("Use the implementer agent to build S-01", text)
+        # a person's or an agent's turn: next changes nothing
+        before = ticket.read("log.md")
+        self.assertIn("next: the implementer is on S-01", self.conduct(flow.advance, approved=True)[2])
+        self.assertEqual(ticket.read("log.md"), before)
+
+    def test_ready_needs_passing_gates_and_a_yes(self):
+        self.origin()
+        self.ticket()
+        code = self.slice_commit(self.SRC, 10)
+        self.write("docs/agent-work/ABC-1/log.md", "state: IN_REVIEW\n- 2026-12-01 slice S-01 accepted\n"
+                                                   "- 2026-12-01 slice S-02 accepted\n")
+        self.assertIn("no pull request yet", self.conduct(flow.ready)[0])
+        error, sent, text = self.conduct(flow.ready, ["y"], pr=self.PR)
+        self.assertIn("the gates fail", error)
+        self.assertEqual(sent, [])
+        self.assertIn("no diff review", text)
+        self.reviewed(code[:10])
+        self.assertIn("./devgent ready", self.next(approved=True))
+        code, sent, text = self.conduct(flow.ready, ["y"], pr=self.PR)
+        self.assertEqual(code, 0)
+        self.assertEqual([c[:3] for c in sent], [["git", "push", "-u"], ["gh", "pr", "edit"], ["gh", "pr", "ready"]])
+        self.assertIn("mark pull request #7 ready for review", text)
+
+    def test_agents_cannot_send_or_approve_the_ticket(self):
+        self.ticket()
+        for command in ("next", "submit", "approve", "ready", "dispose O-01 accepted"):
+            self.assertIn("dangerous-action", self.pre("bash", {"command": "./devgent " + command}), command)
+        self.assertIsNone(self.pre("bash", {"command": "./devgent status"}))
 
     # ---- fix rounds, slice gates at review, reports -------------------------
 
@@ -1026,7 +1175,7 @@ class RepoTest(unittest.TestCase):
             flow.slice_step(self.root, "start", "S-01", reopen="F-03")
         flow.slice_step(self.root, "review", "S-01")
         flow.slice_step(self.root, "accept", "S-01")
-        self.assertIn("state IN_REVIEW", self.next(approved=True))
+        self.assertEqual(ticket.log().state, "IN_REVIEW")
 
     def test_slice_review_runs_the_slice_gates_and_records_the_report(self):
         self.ticket(log=self.APPROVED_LOG)
@@ -1324,6 +1473,21 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(tk.worktree_path(os.path.join(tickets, "XYZ-7"), settings, "XYZ-8"),
                          os.path.join(tickets, "XYZ-8"))
 
+    def test_start_takes_the_tier_from_the_path_floor(self):
+        with self.assertRaises(flow.FlowError) as ctx:
+            self.start("XYZ-7", None)
+        self.assertIn("--paths", str(ctx.exception))
+        self.assertFalse(os.path.exists(os.path.join(self.worktrees, "XYZ-7")))
+        workflow = ".github/workflows/agent-gates.yml"
+        floor = self.settings.tier_floor([(workflow, False)])[0]
+        self.assertNotEqual(floor, "T0")
+        text, wt = self.start("XYZ-7", "T0", paths=[workflow])  # below the floor: raised, never taken
+        self.assertIn("tier %s (path floor %s)" % (floor, floor), text)
+        self.assertIn("--tier T0 is below the floor", text)
+        self.assertEqual(tk.resolve_ticket(wt, self.settings).plan().tier, floor)
+        text, wt = self.start("XYZ-8", "T2", paths=["README.md"])  # above the floor: taken
+        self.assertEqual(tk.resolve_ticket(wt, self.settings).plan().tier, "T2")
+
     def test_start_path_option(self):
         dest = os.path.join(tempfile.mkdtemp(), "mine", "XYZ-7")
         self.addCleanup(shutil.rmtree, os.path.dirname(os.path.dirname(dest)), True)
@@ -1375,7 +1539,7 @@ class RepoTest(unittest.TestCase):
         self.write("docs/agent-work/XYZ-7/plan.md", plan().replace("ABC-1", "XYZ-7"))
         self.write("docs/agent-work/XYZ-7/log.md", "state: PLANNING\n")
         self.commit("XYZ-7 plan")
-        text, wt = self.start("XYZ-7")
+        text, wt = self.start("XYZ-7", None)  # joining a ticket needs no tier
         self.assertIn("(existing branch XYZ-7)", text)
         self.assertIn("already there; nothing scaffolded", text)
         self.assertEqual(tk.resolve_ticket(wt, self.settings).log().state, "PLANNING")
