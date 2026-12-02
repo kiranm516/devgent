@@ -1040,6 +1040,7 @@ class RepoTest(unittest.TestCase):
         code, sent, text = self.conduct(flow.submit, ["n"])
         self.assertEqual((code, sent), ("stopped: nothing was sent", []))
         self.assertIn("push branch ABC-1-orders to origin", text)
+        self.assertNotIn("ticket sent", tk.Ticket(self.root, self.settings, "ABC-1").read("log.md"))
         self.assertIn("open a draft pull request", text)
         # the ticket folder is committed, and nothing else
         self.assertEqual(self.git("log", "-1", "--format=%s"), "ABC-1: ticket record")
@@ -1133,8 +1134,13 @@ class RepoTest(unittest.TestCase):
         self.assertIn("./devgent ready", self.next(approved=True))
         code, sent, text = self.conduct(flow.ready, ["y"], pr=self.PR)
         self.assertEqual(code, 0)
-        self.assertEqual([c[:3] for c in sent], [["git", "push", "-u"], ["gh", "pr", "edit"], ["gh", "pr", "ready"]])
+        self.assertEqual([c[:3] for c in sent], [["git", "push", "-u"], ["gh", "pr", "edit"], ["gh", "pr", "ready"],
+                                                 ["git", "push", "-u"]])  # the last carries the log entry
+        self.assertIn("ticket ready for the diff review", tk.Ticket(self.root, self.settings, "ABC-1").read("log.md"))
         self.assertIn("mark pull request #7 ready for review", text)
+        # once it is ready the next step is the approver's, until a fix round reopens the review
+        self.assertIn("the pull request is ready", self.next(approved=True))
+        self.assertEqual(self.conduct(flow.advance, approved=True)[1], [])
 
     # ---- go: the CLI starts the agent whose turn it is ------------------------
 
@@ -1211,7 +1217,7 @@ class RepoTest(unittest.TestCase):
                          ("T1", ["README.md", "src/test/java/app/OrderServiceTest.java"]))
         self.assertIsNone(flow.triage_report(self.root, self.settings, "XYZ-8"))
         text, wt = self.start("XYZ-7", None)
-        self.assertIn("from the scout's report .scratch/triage-XYZ-7.md: proposed tier T1, 2 files", text)
+        self.assertIn("from the scout's report .scratch/triage-XYZ-7.md: proposed tier T1, files likely to change: 2", text)
         self.assertIn("tier T1 (path floor T0)", text)
         ticket = tk.resolve_ticket(wt, self.settings)
         self.assertEqual(ticket.plan().tier, "T1")
@@ -1235,7 +1241,7 @@ class RepoTest(unittest.TestCase):
         self.addCleanup(setattr, flow, "_launch", real)
         # a no leaves the report for the driver to read; nothing is created
         code, _, text = self.conduct(lambda root: flow.go(root, "XYZ-7"), ["n"])
-        self.assertIn("proposed tier T1, 2 files likely to change", text)
+        self.assertIn("proposed tier T1, files likely to change: 2", text)
         self.assertFalse(os.path.exists(os.path.join(self.worktrees, "XYZ-7")))
         # a yes starts the ticket and hands the plan to the architect, in the ticket's worktree
         code, _, text = self.conduct(lambda root: flow.go(root, "XYZ-7"), ["y"])

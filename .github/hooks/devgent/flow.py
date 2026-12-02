@@ -130,7 +130,7 @@ def start(root, ticket_id, tier=None, here=False, path=None, paths=None):
         # the scout proposes, the path rules set the floor, and --tier still raises it
         paths = report[3] or None
         tier = max(t for t in (tier, report[2]) if t)
-        print("from the scout's report %s: proposed tier %s, %d files likely to change"
+        print("from the scout's report %s: proposed tier %s, files likely to change: %d"
               % (report[0], report[2] or "none", len(report[3])))
     # .git/info/exclude is shared by every worktree of the repository
     tk.git_exclude(root, "/%s/" % settings.scratch_dir, "scratch files; never commit them")
@@ -396,6 +396,11 @@ def next_action(root, settings, ticket, plan, log, approval):
         return None, ("the review leaves %d open (%s). A `fix` finding: %s. A `decide` finding: write the "
                       "decision in its Status cell in review.md"
                       % (len(open_items), open_items[0], reopen))
+    entries = [line for line in (ticket.read("log.md") or "").splitlines() if line.startswith("- ")]
+    marked = max([i for i, line in enumerate(entries) if "ticket ready for the diff review" in line] or [-1])
+    if marked > max([i for i, line in enumerate(entries) if "-> IN_REVIEW" in line] or [-1]):
+        return None, ("the pull request is ready: the approver reviews the diff. After approval "
+                      "`./devgent state APPROVED`")
     return ("ready",), ("`./devgent ready` runs the gates and marks the PR ready, then the approver reviews the "
                         "diff; after approval `./devgent state APPROVED`")
 
@@ -526,6 +531,14 @@ def _commit_record(root, ticket, plan, what=None):
     return True
 
 
+def _mark(root, ticket, plan, branch, entry):
+    """Record a step that has just succeeded on GitHub in log.md, where `./devgent stats` reads
+    it, and push that one commit: it belongs to the send the person already agreed to."""
+    ticket.append_log(entry)
+    _commit_record(root, ticket, plan, "ticket record")
+    _run(root, ["git", "push", "-u", "origin", branch])
+
+
 def _gates(root, ready=False):
     base = tk.default_base(root)
     if not base:
@@ -565,9 +578,6 @@ def submit(root):
             print("\nnote: gates fail above. Before plan approval the approver's answers and dispositions "
                   "are expected to be open; anything else is yours to fix.")
         _confirm(operations)
-        if pr is None:  # the entry `./devgent stats` times the planning phase by
-            ticket.append_log("ticket sent: pull request opened%s" % (" for plan approval" if draft else ""))
-            _commit_record(root, ticket, plan, "ticket record")
         if push:
             _run(root, ["git", "push", "-u", "origin", branch])
         body = view.markdown(settings, ticket)
@@ -576,6 +586,8 @@ def submit(root):
             for label in settings.pr_labels:
                 argv += ["--label", label]
             print(_run(root, argv, stdin=body))
+            _mark(root, ticket, plan, branch, "ticket sent: pull request opened%s"
+                  % (" for plan approval" if draft else ""))
         elif push:
             _run(root, ["gh", "pr", "edit", "--body-file", "-"], stdin=body)
             print("updated %s" % pr["url"])
@@ -603,13 +615,11 @@ def ready(root):
     if pr.get("isDraft"):
         operations.append("mark pull request #%s ready for review" % pr["number"])
     _confirm(operations)
-    if pr.get("isDraft"):
-        ticket.append_log("ticket ready for the diff review")
-        _commit_record(root, ticket, plan, "ticket record")
     _run(root, ["git", "push", "-u", "origin", branch])
     _run(root, ["gh", "pr", "edit", "--body-file", "-"], stdin=view.markdown(settings, ticket))
     if pr.get("isDraft"):
         _run(root, ["gh", "pr", "ready"])
+        _mark(root, ticket, plan, branch, "ticket ready for the diff review")
     print("ready: %s\nnext: the approver reviews the diff; after approval `./devgent state APPROVED`" % pr["url"])
     return 0
 
@@ -816,7 +826,7 @@ def go(root, ticket_id=None, show_only=False):
             print("\nnext: `./devgent start %s` once the scout's report is saved (or `--paths <files>` "
                   "without one), then `./devgent go` in the worktree it creates" % ticket_id)
             return 0
-        print("\nthe scout's report is in %s: proposed tier %s, %d files likely to change. The path rules "
+        print("\nthe scout's report is in %s: proposed tier %s, files likely to change: %d. The path rules "
               "set the floor." % (report[0], report[2] or "none", len(report[3])))
         if _ask("Start %s from it? [y/N] " % ticket_id).lower() not in ("y", "yes"):
             print("next: read the report, then `./devgent start %s` (`--tier` raises the tier)" % ticket_id)
@@ -848,7 +858,7 @@ def go(root, ticket_id=None, show_only=False):
                 return 0
             slice_step(root, "accept", slice_id)
         elif action[0] == "submit":
-            submit(root)
+            return submit(root)  # it ends by saying whose turn it is: the approver's
         elif action[0] == "ready":
             return ready(root)
         elif action[0] == "slice-start":
