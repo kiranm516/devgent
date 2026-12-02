@@ -369,14 +369,20 @@ The implementer stops and logs it; it does not improvise:
 
 Then:
 
+`./devgent status`, `next` and `go` now say so, and name the command that sends the ticket back:
+
 ```bash
-./devgent state PLANNING "mismatch S-02"
-# "Use the architect agent to revise the plan for the S-02 mismatch"
+./devgent state PLANNING "mismatch S-02"     # a person's step: you have read the mismatch
+./devgent go                                 # starts the architect on revising the plan, then asks
+                                             #   before it pushes the new version for approval
+./devgent approve                            # the approver, on the new version
+./devgent go                                 # sets IMPLEMENTING again; the implementer continues S-02
 ```
 
 The architect edits `plan.md`, raises `plan_version` and logs why. The edit cancels the approval,
 so the hook blocks source edits again until the approver has approved the new version. Slices
-already accepted stay accepted.
+already accepted stay accepted. By hand, the architect's step is "Use the architect agent to
+revise the plan for the S-02 mismatch".
 
 ## 6. A review finding only a human can settle
 

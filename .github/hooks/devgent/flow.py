@@ -1,5 +1,6 @@
 """Driver and approver commands: start a ticket, move slices and state, record overrides and
 answers, send the ticket to GitHub, and show where the ticket stands and what to do next."""
+import datetime
 import json
 import os
 import re
@@ -8,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from . import ci, config, ticket as tk, view
+from . import ci, config, stats, ticket as tk, view
 
 # structure errors only the approver can clear: the plan is ready to send while these are open
 APPROVER_OWNED = re.compile(r"has no approver's answer|needs a disposition|rejected without a reason"
@@ -210,6 +211,33 @@ def _github_marks(root, ticket):
         ticket.append_log("plan approved by %s (time from GitHub)" % who, when=when)
 
 
+def _ready_time(root):
+    """When GitHub saw the branch's pull request leave draft, or None."""
+    if not tk.git(root, "remote", check=False):
+        return None
+    number, err = tk._gh(root, "pr", "view", "--json", "number", "-q", ".number")
+    if err:
+        return None
+    out, err = tk._gh(root, "api", "--paginate", "repos/{owner}/{repo}/issues/%s/timeline" % number.strip(),
+                      "-q", '.[] | select(.event == "ready_for_review") | .created_at')
+    times = [line.strip() for line in (out or "").splitlines() if line.strip()]
+    return times[-1][:16] + "Z" if times and not err else None
+
+
+def _github_review_marks(root, ticket):
+    """When the driver records the diff approval, write down when GitHub saw the pull request
+    become ready (if `./devgent ready` did not) and when it was approved, for `./devgent stats`."""
+    text = ticket.read("log.md") or ""
+    if not re.search(r"(?m)^- \S+ ticket ready\b", text):
+        when = _ready_time(root)
+        if when:
+            ticket.append_log("ticket ready for the diff review (time from GitHub)", when=when)
+    times = _pull_request_times(root)
+    if times and times[1]:
+        when, who = max(times[1])
+        ticket.append_log("diff approved by %s (time from GitHub)" % who, when=when)
+
+
 def _one_line(text):
     return " ".join((text or "").split())
 
@@ -293,6 +321,8 @@ def slice_step(root, action, slice_id, message=None, reopen=None):
 def set_state(root, state, reason):
     _, ticket = _active(root)
     state = state.upper()
+    if state == "APPROVED" and ticket.log().state != "APPROVED":
+        _github_review_marks(root, ticket)
     if state not in tk.STATES:
         raise FlowError("unknown state %s (one of: %s)" % (state, ", ".join(tk.STATES)))
     if state in ("BLOCKED", "ABANDONED") and not reason:
@@ -408,6 +438,9 @@ def next_action(root, settings, ticket, plan, log, approval):
                              "GitHub. Detail: %s" % approval[1])
     active, waiting = log.active_slices(), log.awaiting_review()
     if active:
+        mismatch = _mismatch(root, ticket, log, active[0])
+        if mismatch:
+            return mismatch
         task = "Build slice %s of ticket %s." % (active[0], ticket.id)
         reopened = re.findall(r"(?m)^- \S+ slice %s started: reopened for (.+)$" % active[0],
                               ticket.read("log.md") or "")
@@ -444,6 +477,37 @@ def next_action(root, settings, ticket, plan, log, approval):
                       "`./devgent state APPROVED`")
     return ("ready",), ("`./devgent ready` runs the gates and marks the PR ready, then the approver reviews the "
                         "diff; after approval `./devgent state APPROVED`")
+
+
+def _mismatch(root, ticket, log, slice_id):
+    """The next step when the slice in progress ran into a plan mismatch, as (action, text), or
+    None when it did not. The implementer logs the mismatch and stops; a person sends the ticket
+    back to planning; the architect revises; once the new version is approved, work resumes."""
+    rows = stats.entries(ticket.read("log.md"))
+    # a mismatch stands from its entry until the work is resumed: the slice started again, or
+    # the ticket went back to IMPLEMENTING on an approved revision
+    resumed = max([i for i, row in enumerate(rows) if row[2].startswith("slice %s started" % slice_id)
+                   or re.match(r"state \w+ -> IMPLEMENTING\b", row[2])] or [-1])
+    logged = [row for row in rows[resumed + 1:] if row[2].startswith("mismatch %s" % slice_id)]
+    if log.state != "PLANNING":
+        if not logged:
+            return None
+        return None, ("the implementer logged a plan mismatch for %s (%s). Read it in log.md, then "
+                      "`./devgent state PLANNING \"mismatch %s\"` sends the ticket back to the architect"
+                      % (slice_id, logged[-1][2], slice_id))
+    back = [row for row in rows if re.match(r"state \w+ -> PLANNING\b", row[2])]
+    revised = tk.git(root, "log", "-1", "--format=%ct", "--", ticket.rel("plan.md"), check=False)
+    if back and back[-1][1] and revised:
+        when = datetime.datetime.fromtimestamp(int(revised), datetime.timezone.utc).replace(tzinfo=None)
+        # an entry's time is cut to the minute, so "after it" means a minute later at least.
+        # plan.md was then committed since, and this branch is only reached with it approved
+        if when >= back[-1][0] + datetime.timedelta(minutes=1):
+            return ("state", "IMPLEMENTING"), ("the revised plan is approved: `./devgent state IMPLEMENTING`, "
+                                               "then the implementer continues %s" % slice_id)
+    return ("agent", "architect", "Revise the plan of ticket %s for the mismatch logged for slice %s, and raise "
+                                  "plan_version." % (ticket.id, slice_id)), (
+        "the plan does not match the code (%s): the architect revises it (\"Use the architect agent to revise "
+        "the plan for the %s mismatch\"), then the approver approves the new version" % (slice_id, slice_id))
 
 
 def next_step(root, settings, ticket, plan, log, approval):

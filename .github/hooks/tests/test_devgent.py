@@ -997,6 +997,7 @@ class RepoTest(unittest.TestCase):
 
     PR = {"number": 7, "url": "https://example.test/pull/7", "isDraft": True}
     github_times = None  # what GitHub says about the pull request: (opened, [(approved, by)])
+    github_ready = None  # and when it left draft
 
     def origin(self):
         remote = tempfile.mkdtemp()
@@ -1019,6 +1020,7 @@ class RepoTest(unittest.TestCase):
         stand_ins = ((flow, "_run", run), (flow, "_ask", lambda prompt: replies.pop(0) if replies else ""),
                      (flow, "_pull_request", lambda root: pr),
                      (flow, "_pull_request_times", lambda root: self.github_times),
+                     (flow, "_ready_time", lambda root: self.github_ready),
                      (tk, "plan_approval", lambda root, ticket, **kw: (approved, "test")))
         saved = [(module, name, getattr(module, name)) for module, name, _ in stand_ins]
         for module, name, value in stand_ins:
@@ -1338,6 +1340,46 @@ class RepoTest(unittest.TestCase):
                                                  "planning_min", "plan_approval_min"])
         self.assertEqual(row.split(",")[:8], ['"ABC-1"', "T1", "IMPLEMENTING", '"Ana"', "2026-12-01T09:00Z", "",
                                               "150", "240"])
+
+    def test_state_approved_records_githubs_times_for_ready_and_the_diff_approval(self):
+        self.ticket(log=self.STATS_LOG)
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        # marked ready in the GitHub UI, approved there two hours later
+        self.github_ready = "2026-12-02T13:00Z"
+        self.github_times = ("2026-12-01T11:30Z", [("2026-12-01T15:00Z", "bo"), ("2026-12-02T15:00Z", "bo")])
+        self.conduct(lambda root: flow.set_state(root, "APPROVED", ""))
+        log = ticket.read("log.md")
+        self.assertIn("- 2026-12-02T13:00Z ticket ready for the diff review (time from GitHub)\n"
+                      "- 2026-12-02T15:00Z diff approved by bo (time from GitHub)\n", log)
+        s = stats.TicketStats(ticket)
+        hours = lambda value: (value[0].total_seconds() / 3600, value[2])
+        self.assertEqual(hours(s.phase("review")), (40 / 60, True))
+        self.assertEqual(hours(s.phase("diff approval")), (2.0, True))  # GitHub's time, not when the driver said so
+        self.assertEqual(hours(s.total()), (28.0, True))
+
+    def test_plan_mismatch_goes_back_to_the_architect_and_resumes(self):
+        self.ticket(log=self.APPROVED_LOG)
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        act = lambda: flow.next_action(self.root, self.settings, ticket, ticket.plan(), ticket.log(), (True, "ok"))
+        flow.slice_step(self.root, "start", "S-01")
+        self.assertEqual(act()[0][:2], ("agent", "implementer"))
+        # the implementer logs the mismatch and stops: a person sends the ticket back
+        ticket.append_log("mismatch S-01: the controller gets no customer id")
+        action, text = act()
+        self.assertIsNone(action)
+        self.assertIn('./devgent state PLANNING "mismatch S-01"', text)
+        flow.set_state(self.root, "PLANNING", "mismatch S-01")
+        action, text = act()
+        self.assertEqual(action[:2], ("agent", "architect"))
+        self.assertIn("mismatch logged for slice S-01", action[2])
+        # the architect revises and commits; once approved again the work resumes where it stopped
+        self.write("docs/agent-work/ABC-1/log.md", re.sub(r"- \S+ (state IMPLEMENTING -> PLANNING)",
+                                                          r"- 2020-01-01T00:00Z \1", ticket.read("log.md")))
+        self.write("docs/agent-work/ABC-1/plan.md", plan().replace("plan_version: 1", "plan_version: 2"))
+        self.commit("ABC-1 plan v2")
+        self.assertEqual(act()[0], ("state", "IMPLEMENTING"))
+        flow.set_state(self.root, "IMPLEMENTING", "")
+        self.assertEqual(act()[0][:2], ("agent", "implementer"))
 
     def test_home_help_and_unknown_commands(self):
         self.ticket(log=self.STATS_LOG)

@@ -345,6 +345,7 @@ shows their source when offline; the business page has no diagrams.
 | Plan complete, not approved | Runs `submit` (asks first), then stops for the approver |
 | Approved, a slice to build | Starts the slice, then the `implementer` on it |
 | A slice handed over | Shows its report and asks you to accept it; a no stops there |
+| The implementer logged a plan mismatch | Stops and names `./devgent state PLANNING "mismatch S-02"`; after you run it, starts the `architect` on the revision, sends the new version for approval, and once it is approved sets `IMPLEMENTING` and continues the slice |
 | All slices accepted | Starts the `reviewer` on the diff, in a new session |
 | Review leaves nothing open | Runs `ready` (asks first) |
 
@@ -400,8 +401,11 @@ the finished phases; `--since 2026-12-01` keeps the tickets started on or after 
   and the driver accepting it.
 - `~` marks a time worked out from an entry with a date and no time (written by hand, or by a
   kit from before December 2026), counted from 00:00 that day. `+` marks a phase still running.
-- A milestone shows `-` when nothing recorded it: a pull request marked ready in the GitHub UI and
-  not with `./devgent ready` leaves no entry, so review and diff approval are not timed for it.
+- **Diff approval** ends at the approving review as GitHub timed it: `./devgent state APPROVED`
+  asks GitHub and writes the time into `log.md`, together with when the pull request left draft
+  if it was marked ready in the GitHub UI and not with `./devgent ready`. If GitHub cannot be
+  asked, the phase ends when the driver ran `state APPROVED`.
+- A milestone shows `-` when nothing recorded it yet.
 
 ### Measuring the agent share
 

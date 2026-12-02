@@ -22,6 +22,9 @@ pass `structure`: add a `Class` column to its scenario table (see "The ticket pa
   the report under `## Triage` in the plan. `./devgent go <id>` asks before it starts the ticket
   from the report and carries on with the architect. **Role change:** the scout gains the `edit`
   tool for this one file; the hook still refuses it any write outside the scratch folder.
+- A plan mismatch is part of the flow `status`, `next` and `go` know: they point to `./devgent
+  state PLANNING "mismatch S-nn"` when the implementer logged one, start the architect on the
+  revision, and set `IMPLEMENTING` again once the new version is approved.
 - New setting `launch.command` (default `copilot --agent {agent} -i {prompt}`): how `go` starts
   a session. Not yet run against a real Copilot CLI; check it with `./devgent go --print`.
 
@@ -37,7 +40,8 @@ pass `structure`: add a `Class` column to its scenario table (see "The ticket pa
   waited to be read; `--all` and `--since <date>` cover every ticket, with the driver and
   medians, and `--csv` prints them for a spreadsheet. When the first slice starts, the CLI asks
   GitHub when the pull request was opened and approved and writes both into `log.md`, so plan
-  approval is timed however the approval was given.
+  approval is timed however the approval was given. `./devgent state APPROVED` does the same
+  for the diff approval and for a pull request marked ready in the GitHub UI.
 - **Log format:** entries the commands write now carry the time, `- 2026-12-02T14:05Z slice S-01
   started`; an entry with the date alone still parses. `start`, the first `submit` and `ready`
   add an entry each (`ticket started ... by <driver>`, `ticket sent`, `ticket ready`), and the first

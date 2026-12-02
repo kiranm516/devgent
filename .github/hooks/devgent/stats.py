@@ -19,6 +19,8 @@ MARKS = (
     ("first slice", r"slice S-\d+ started\b", "first"),
     ("in review", r"state \w+ -> IN_REVIEW\b", "last"),
     ("ready", r"ticket ready\b", "last"),
+    # GitHub's time for the approving review when the CLI could ask it, else when the driver said so
+    ("approved", r"diff approved\b", "last"),
     ("approved", r"state \w+ -> APPROVED\b", "last"),
 )
 LABELS = {"started": "started", "sent": "plan sent", "plan approved": "plan approved",
@@ -66,7 +68,7 @@ class TicketStats:
         self.marks = {}  # milestone -> (when, has_time)
         for name, pattern, which in MARKS:
             hits = [(when, timed) for when, timed, rest in rows if re.match(pattern, rest)]
-            if hits:
+            if hits and name not in self.marks:
                 self.marks[name] = hits[0] if which == "first" else hits[-1]
         for _, _, rest in rows:
             who = re.match(r"ticket started\b.*\bby (.+)$", rest)
@@ -101,7 +103,7 @@ class TicketStats:
         if end in self.marks:
             ended, end_exact = self.marks[end]
             return max(ended - begun, datetime.timedelta()), exact and end_exact, True
-        later = [n for n, _, _ in MARKS if n in self.marks]
+        later = [n for n in LABELS if n in self.marks]
         if not self.open or later[-1] != start:  # the ticket moved on without marking this end
             return None
         return max(self.now - begun, datetime.timedelta()), exact, False
@@ -141,7 +143,7 @@ def one(stats):
         head += "   %d of %d slices accepted" % (stats.accepted, stats.slices)
     out = [head + ("   driver: %s" % stats.driver if stats.driver else ""), ""]
     ends = {end: name for name, _, end in PHASES}
-    for name, _, _ in MARKS:
+    for name in LABELS:
         if stats.tier == "T0" and name not in ("started", "sent"):
             continue
         if name == "plan approved" and name not in stats.marks:
