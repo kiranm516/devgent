@@ -1095,6 +1095,18 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(tk.check_review_structure(ticket.read("review.md"), self.settings), [])
         self.assertEqual(self.git("log", "-1", "--format=%s"), "ABC-1: answers and dispositions")
         self.assertEqual([c[:4] for c in sent], [["git", "push", "-u", "origin"], ["gh", "pr", "review", "--approve"]])
+        # the driver pushed since: the plan here may not be the one the pull request shows
+        self.git("push", "-q", "origin", "ABC-1-orders")
+        clone = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, clone, True)
+        subprocess.run(["git", "clone", "-q", "-b", "ABC-1-orders", self.git("remote", "get-url", "origin"), clone],
+                       check=True)
+        for args in (("config", "user.name", "D"), ("config", "user.email", "d@e"),
+                     ("commit", "-q", "--allow-empty", "-m", "plan v2"), ("push", "-q")):
+            subprocess.run(["git", "-C", clone] + list(args), check=True)
+        error, sent, _ = self.conduct(flow.approve, ["y"], pr=self.PR)
+        self.assertIn("has 1 newer commits than this checkout", error)
+        self.assertEqual(sent, [])
         self.write("docs/agent-work/ABC-1/plan.md", plan("T0"))
         self.assertIn("no plan approval", self.conduct(flow.approve, pr=self.PR)[0])
 
@@ -1106,6 +1118,11 @@ class RepoTest(unittest.TestCase):
         for args in (("O-09", "accepted"), ("O-01", "maybe"), ("O-01", "deferred")):
             with self.assertRaises(flow.FlowError):
                 flow.dispose(self.root, *args)
+        # a note with no column to take it is an error, not a silent success
+        self.write("docs/agent-work/ABC-1/review.md", review(disposition="").replace("Reason or owner", "Why"))
+        with self.assertRaises(flow.FlowError) as ctx:
+            flow.dispose(self.root, "O-01", "rejected", "out of scope")
+        self.assertIn("Reason or owner", str(ctx.exception))
 
     def test_next_runs_the_step_that_is_due(self):
         self.origin()
@@ -1147,6 +1164,14 @@ class RepoTest(unittest.TestCase):
         # once it is ready the next step is the approver's, until a fix round reopens the review
         self.assertIn("the pull request is ready", self.next(approved=True))
         self.assertEqual(self.conduct(flow.advance, approved=True)[1], [])
+        # a fix round on a pull request that is no longer a draft: ready is recorded again, once
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        ticket.append_log("state IMPLEMENTING -> IN_REVIEW: all slices accepted")
+        self.assertIn("./devgent ready", self.next(approved=True))
+        code, sent, text = self.conduct(flow.ready, ["y"], pr=dict(self.PR, isDraft=False))
+        self.assertIn("record that in log.md and push the entry", text)
+        self.assertEqual(ticket.read("log.md").count("ticket ready for the diff review"), 2)
+        self.assertIn("the pull request is ready", self.next(approved=True))
 
     # ---- go: the CLI starts the agent whose turn it is ------------------------
 
@@ -1191,6 +1216,22 @@ class RepoTest(unittest.TestCase):
         self.assertIn("DEVGENT_ROLE=implementer copilot --agent implementer -i 'Build slice S-01 of ticket ABC-1.'",
                       text)
         self.assertEqual(tk.Ticket(self.root, self.settings, "ABC-1").read("log.md"), before)
+        # with nothing started yet, --print still runs nothing: no slice start, no commit, no send
+        self.write("docs/agent-work/ABC-1/log.md", self.APPROVED_LOG)
+        head = self.git("rev-parse", "HEAD")
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        code, sent, text = self.conduct(lambda root: flow.go(root, show_only=True), ["y"], approved=True)
+        self.assertIn("would run now, and did not: `./devgent slice start S-01`", text)
+        self.assertEqual((sent, ticket.log().slice_status), ([], {}))
+        code, sent, text = self.conduct(lambda root: flow.go(root, show_only=True), ["y"])
+        self.assertIn("would run now, and did not: `./devgent submit`", text)
+        self.assertEqual((sent, self.git("rev-parse", "HEAD")), ([], head))
+        # another ticket's id is not silently taken for this one; a bad tier starts nothing
+        self.assertIn("this checkout is on ticket ABC-1, not OTHER-9",
+                      self.conduct(lambda root: flow.go(root, "OTHER-9"), approved=True)[0])
+        self.write("docs/agent-work/ABC-1/plan.md", plan("T3"))
+        self.assertIn("no valid tier", self.conduct(flow.go)[2])
+        self.write("docs/agent-work/ABC-1/plan.md", plan())
         # the session runs in the ticket's folder, held to its role
         self.settings.launch_command = ["sh", "-c", 'printf "%s %s" "$DEVGENT_ROLE" "$1" > launched.txt', "x",
                                         "{agent}:{prompt}"]
@@ -1230,6 +1271,10 @@ class RepoTest(unittest.TestCase):
         self.assertIn("## Triage\n\nProposed tier: T1", ticket.read("plan.md"))
         self.assertIn("orders are never cancelled", ticket.plan().sections["triage"])
         self.assertNotIn("The scout's report, pasted as given", ticket.read("plan.md"))
+        # a report with files and no tier it can read takes the path floor, and does not crash
+        self.write(".scratch/triage-XYZ-8.md", self.TRIAGE.replace("Proposed tier: T1", "Proposed tier: at least T1"))
+        text, wt8 = self.start("XYZ-8", None)
+        self.assertEqual(tk.resolve_ticket(wt8, self.settings).plan().tier, "T0")
         # the scout may write its report and nothing else
         self.assertIsNone(self.pre("edit", {"path": ".scratch/triage-XYZ-8.md"}, agentName="scout"))
         self.assertIn("role", self.pre("edit", {"path": "README.md"}, agentName="scout"))
@@ -1266,6 +1311,11 @@ class RepoTest(unittest.TestCase):
         flow.slice_step(self.root, "accept", "S-01")
         self.assertRegex(ticket.read("log.md"), r"(?m)^- \d{4}-\d\d-\d\dT\d\d:\d\dZ slice S-01 accepted$")
         self.assertEqual(ticket.log().slice_status, {"S-01": "accepted"})
+        # a time written by hand with seconds or an offset is an entry too
+        self.write("docs/agent-work/ABC-1/log.md", "state: IMPLEMENTING\n- 2026-11-13T10:00:05Z slice S-01 started\n"
+                                                   "- 2026-11-13T10:30+05:30 slice S-01 awaiting-review\n")
+        self.assertEqual(ticket.log().slice_status, {"S-01": "awaiting-review"})
+        self.assertEqual(len(stats.entries(ticket.read("log.md"))), 2)
 
     STATS_LOG = ("state: IN_REVIEW\n\n## Entries\n"
                  "- 2026-12-01T09:00Z ticket started, tier T1\n"
@@ -1356,6 +1406,11 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(hours(s.phase("review")), (40 / 60, True))
         self.assertEqual(hours(s.phase("diff approval")), (2.0, True))  # GitHub's time, not when the driver said so
         self.assertEqual(hours(s.total()), (28.0, True))
+        # an approving review from before the pull request was ready is the plan's, not the diff's
+        self.write("docs/agent-work/ABC-1/log.md", self.STATS_LOG)
+        self.github_times = ("2026-12-01T11:30Z", [("2026-12-01T15:00Z", "bo")])
+        self.conduct(lambda root: flow.set_state(root, "APPROVED", ""))
+        self.assertNotIn("diff approved", ticket.read("log.md"))
 
     def test_plan_mismatch_goes_back_to_the_architect_and_resumes(self):
         self.ticket(log=self.APPROVED_LOG)
@@ -1373,8 +1428,7 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(action[:2], ("agent", "architect"))
         self.assertIn("mismatch logged for slice S-01", action[2])
         # the architect revises and commits; once approved again the work resumes where it stopped
-        self.write("docs/agent-work/ABC-1/log.md", re.sub(r"- \S+ (state IMPLEMENTING -> PLANNING)",
-                                                          r"- 2020-01-01T00:00Z \1", ticket.read("log.md")))
+        self.assertIn("state IMPLEMENTING -> PLANNING: mismatch S-01 [plan v1]", ticket.read("log.md"))
         self.write("docs/agent-work/ABC-1/plan.md", plan().replace("plan_version: 1", "plan_version: 2"))
         self.commit("ABC-1 plan v2")
         self.assertEqual(act()[0], ("state", "IMPLEMENTING"))
@@ -1416,15 +1470,26 @@ class RepoTest(unittest.TestCase):
         code, text = self.run_cli("state", "BLOCKED", "waiting on Ana", "-t", "XYZ-7")
         self.assertEqual(tk.Ticket(wt, self.settings, "XYZ-7").log().state, "BLOCKED")
         self.assertIn("XYZ-7  T1  BLOCKED", self.run_cli("stats", "-t", "XYZ-7")[1])
-        with self.assertRaises(SystemExit) as ctx:
-            self.run_cli("status", "-t", "NOPE-1")
-        self.assertIn("./devgent tickets", str(ctx.exception))
+        for part in ("NOPE-1", "XYZ", "7"):  # the id in full, never a part of it
+            with self.assertRaises(SystemExit) as ctx:
+                self.run_cli("status", "-t", part)
+            self.assertIn("./devgent tickets", str(ctx.exception))
+        self.assertIn("XYZ-7", self.run_cli("stats", "-t", "xyz-7")[1])
 
     def test_agents_cannot_send_or_approve_the_ticket(self):
         self.ticket()
         for command in ("go", "next", "submit", "approve", "ready", "dispose O-01 accepted"):
             self.assertIn("dangerous-action", self.pre("bash", {"command": "./devgent " + command}), command)
         self.assertIsNone(self.pre("bash", {"command": "./devgent status"}))
+        # however the command is spelled, and wherever an option stands
+        for command in ("./devgent slice -t ABC-1 accept S-01", "./devgent slice --ticket=ABC-1 accept S-01",
+                        "./devgent 'approve'", './devgent "go"', "python3 -m devgent.__main__ approve",
+                        "python3 -m devgent submit", "FOO=1 ./devgent ready -t ABC-1", "devgent.cmd next"):
+            self.assertIn("dangerous-action", self.pre("bash", {"command": command}), command)
+        for command in ("./devgent slice review S-01 -m done", "./devgent stats -t ABC-1", "./devgent tickets"):
+            self.assertIsNone(self.pre("bash", {"command": command}), command)
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.run_cli("slice", "start", "S-01", "--reo", "F-01")  # no abbreviations past the hook
 
     # ---- fix rounds, slice gates at review, reports -------------------------
 

@@ -21,7 +21,9 @@ pass `structure`: add a `Class` column to its scenario table (see "The ticket pa
   both from the report, raises the tier to the path floor if the scout read it too low, and puts
   the report under `## Triage` in the plan. `./devgent go <id>` asks before it starts the ticket
   from the report and carries on with the architect. **Role change:** the scout gains the `edit`
-  tool for this one file; the hook still refuses it any write outside the scratch folder.
+  tool for this one file. The hook refuses it any other write when it knows the session is the
+  scout's (a subagent, or one `go` started); a scout started by hand as the main session is held
+  only by its instructions.
 - A plan mismatch is part of the flow `status`, `next` and `go` know: they point to `./devgent
   state PLANNING "mismatch S-nn"` when the implementer logged one, start the architect on the
   revision, and set `IMPLEMENTING` again once the new version is approved.
@@ -42,11 +44,16 @@ pass `structure`: add a `Class` column to its scenario table (see "The ticket pa
   GitHub when the pull request was opened and approved and writes both into `log.md`, so plan
   approval is timed however the approval was given. `./devgent state APPROVED` does the same
   for the diff approval and for a pull request marked ready in the GitHub UI.
+- The hook's block on human-only commands now holds for an option before the action (`slice -t
+  ABC-1 accept`), a quoted subcommand and `python -m devgent.__main__`; the CLI no longer accepts
+  abbreviated options.
 - **Log format:** entries the commands write now carry the time, `- 2026-12-02T14:05Z slice S-01
   started`; an entry with the date alone still parses. `start`, the first `submit` and `ready`
   add an entry each (`ticket started ... by <driver>`, `ticket sent`, `ticket ready`), and the first
   slice start adds `plan approved by <reviewer>`; `stats` reads them.
-  Tickets in flight keep working; their earlier phases show as `~` or `-`.
+  Tickets in flight keep working once their branch carries the updated kit (merge the default
+  branch in): the hook and CI of a branch still on the older kit do not read entries with a time.
+  Their earlier phases show as `~` or `-`.
 
 ### One command per handoff
 

@@ -33,6 +33,9 @@ _SEG = r"[^|;&\n]*"
 _PUSH = r"\bgit\b%s\bpush\b%s" % (_SEG, _SEG)
 _GH_WRITE = (r"(\s-X\s*(POST|PUT|PATCH|DELETE)|\s--method[\s=]+(POST|PUT|PATCH|DELETE)"
              r"|\s-[fF]\b|\s--(raw-)?field\b|\s--input\b)")
+# the kit's command line however it is spelled (`./devgent`, `devgent.cmd`, `python -m devgent`,
+# `python -m devgent.__main__`), up to its subcommand, which may be quoted
+_DEVGENT = r"\bdevgent(\.cmd|\.__main__)?[\"']?\s+[\"']?"
 DANGEROUS = [
     ("force push", _PUSH + r"(--force|--force-with-lease|--mirror|\s-[a-zA-Z]*f\b|\s\+\w)"),
     ("deleting a remote branch", _PUSH + r"(--delete\b|\s-d\b|\s:\w)"),
@@ -50,11 +53,13 @@ DANGEROUS = [
     ("publish", r"\b(gradlew?|mvnw?)\b%s(?<![\w.=-])(publish(?!ToMavenLocal)\w*|deploy|release)(?![\w.=-])" % _SEG),
     ("secret access", r"\bgh\s+(auth\s+token|secret)\b"),
     ("overriding a gate, accepting a slice, answering a decision or changing the kit",
-     r"\bdevgent(\.cmd)?[\"']?\s+(override|update|install|models|answer|dispose|slice\s+accept)\b"),
+     _DEVGENT + r"(override|update|install|models|answer|dispose)\b"),
+    # an option may stand between `slice` and its action: `slice -t ABC-1 accept S-01`
+    ("accepting a slice", _DEVGENT + r"slice\b%s\baccept\b" % _SEG),
     ("sending the ticket to GitHub or approving it, which a person confirms",
-     r"\bdevgent(\.cmd)?[\"']?\s+(go|next|submit|approve|ready)\b"),
-    ("opening onboarding", r"\bdevgent(\.cmd)?[\"']?\s+onboard\b(?!\s+--report\s*$)"),
-    ("reopening an accepted slice", r"\bdevgent(\.cmd)?[\"']?\s+slice\b%s--reopen\b" % _SEG),
+     _DEVGENT + r"(go|next|submit|approve|ready)\b"),
+    ("opening onboarding", _DEVGENT + r"onboard\b(?!\s+--report\s*$)"),
+    ("reopening an accepted slice", _DEVGENT + r"slice\b%s--reopen\b" % _SEG),
     ("writing a human-only log entry",
      r"\boverride\s+[a-z-]+(:S-\d+)?\s+by\b|\bslice\s+S-\d+\s+accepted\b"),
 ]

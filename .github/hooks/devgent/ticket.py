@@ -239,7 +239,7 @@ class Plan:
 
 class Log:
     # the commands write the time too (UTC); an entry written by hand may carry the date alone
-    ENTRY = re.compile(r"^- (\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}Z?)? (\w[\w-]*) (.*)$")
+    ENTRY = re.compile(r"^- (\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)? (\w[\w-]*) (.*)$")
 
     def __init__(self, text):
         lines = strip_comments(text).splitlines()

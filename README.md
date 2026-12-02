@@ -353,14 +353,18 @@ Each agent runs in its own process, started in the ticket's worktree with `DEVGE
 its name, so the hook holds the session to that role and the reviewer never shares a session with
 the implementer. `launch.command` in `.github/devgent.yml` is how a session starts (default
 `copilot --agent {agent} -i {prompt}`: interactive, so you watch it and it can ask you).
-`./devgent go --print` prints the command for the step that is due and runs nothing. When a
+`./devgent go --print` prints the command for the agent that is due and runs nothing; when a
+mechanical step is due instead, it names the step and does not run it. When a
 session ends without moving the ticket, `go` stops instead of starting the same agent again.
 
 **Not yet run against a real Copilot CLI.** The flags in the default command come from GitHub's
 documentation. Try `./devgent go --print` first, run the printed command by hand, and correct
 `launch.command` if your CLI differs. The scout's report travels as a file: the scout saves it in
-the scratch folder and `start` puts it into the plan. The scout's `edit` tool is new for that;
-the hook refuses the scout any write outside the scratch folder.
+the scratch folder and `start` puts it into the plan. The scout's `edit` tool is new for that.
+The hook refuses the scout any write outside the scratch folder when it knows the session is the
+scout's: a subagent, or a session `go` started (it sets `DEVGENT_ROLE`). A scout started by hand
+as the main session (`copilot --agent scout`) is held only by its instructions, like any main
+session (see [Known limits](#known-limits)).
 
 ### Ticket stats
 

@@ -252,6 +252,8 @@ def _parser():
             p.description = summary[0].upper() + summary[1:] + "."
             p.epilog = "examples:\n" + "\n".join("  ./devgent " + e for e in examples)
             p.formatter_class = argparse.RawDescriptionHelpFormatter
+    for p in sub.choices.values():
+        p.allow_abbrev = False  # `--reo` must not stand for `--reopen`: the hook reads the full word
     for name in TICKET_COMMANDS:
         sub.choices[name].add_argument("-t", "--ticket", dest="in_ticket", metavar="TICKET",
                                        help="act on this ticket, in whichever worktree has it checked out")
@@ -303,9 +305,13 @@ def _completion():
 
 def _ticket_root(root, ticket_id):
     """The worktree that has `ticket_id` checked out, for `-t`."""
+    settings = config.load_settings(root)
     for path, branch in tk.worktrees(root):
         if branch and tk._names(ticket_id, branch):
-            return path
+            # the id in full, not a part of it: `-t XYZ` must not pick the first of XYZ-7 and XYZ-8
+            found = tk.resolve_ticket(path, settings, branch=branch)
+            if found is not None and found.id.lower() == ticket_id.lower():
+                return path
     raise SystemExit("no worktree has %s checked out: `./devgent tickets` lists the ones that are, and "
                      "`./devgent start %s` joins a ticket that exists" % (ticket_id, ticket_id))
 
@@ -404,8 +410,11 @@ def main(argv=None):
     if args.cmd in ("tickets", "ls"):
         return flow.tickets(root)
     if args.cmd == "go":
-        if args.triage and any(b and tk._names(args.triage, b) for _, b in tk.worktrees(root)):
-            root = _ticket_root(root, args.triage)  # `go ABC-123` resumes a ticket that exists
+        if args.triage:
+            try:
+                root = _ticket_root(root, args.triage)  # `go ABC-123` resumes a ticket that exists
+            except SystemExit:
+                pass  # no worktree has it: a new ticket, and triage comes first
         return flow.go(root, args.triage, show_only=args.show_only)
     if args.cmd == "stats":
         if args.since and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.since):

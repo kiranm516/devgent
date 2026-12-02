@@ -10,7 +10,7 @@ import re
 
 from . import config, ticket as tk
 
-ENTRY = re.compile(r"^- (\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})Z?)? (.*)$")
+ENTRY = re.compile(r"^- (\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)? (.*)$")
 # milestone -> (the entry that marks it, first or last such entry)
 MARKS = (
     ("started", r"ticket started\b", "first"),
