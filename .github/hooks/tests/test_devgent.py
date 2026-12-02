@@ -1197,7 +1197,53 @@ class RepoTest(unittest.TestCase):
         self.git("checkout", "-q", "main")
         code, text = self.run_cli("go", "XYZ-9", "--print")
         self.assertIn("DEVGENT_ROLE=scout copilot --agent scout -i 'Triage ticket XYZ-9", text)
-        self.assertIn("./devgent start XYZ-9 --paths", text)
+        self.assertIn("save your report as .scratch/triage-XYZ-9.md", text)
+        self.assertIn("`./devgent start XYZ-9` once the scout's report is saved", text)
+
+    TRIAGE = ("Proposed tier: T1 (path floor: T0, my own reading)\nWhy: a new business rule.\n\n"
+              "Files likely to change\n- `README.md`\n- src/test/java/app/OrderServiceTest.java:12\n\n"
+              "Observed (with evidence)\n- orders are never cancelled — README.md:3\n")
+
+    def test_start_reads_the_scouts_report_and_puts_it_in_the_plan(self):
+        self.git("checkout", "-q", "main")
+        self.write(".scratch/triage-XYZ-7.md", self.TRIAGE)
+        self.assertEqual(flow.triage_report(self.root, self.settings, "XYZ-7")[2:],
+                         ("T1", ["README.md", "src/test/java/app/OrderServiceTest.java"]))
+        self.assertIsNone(flow.triage_report(self.root, self.settings, "XYZ-8"))
+        text, wt = self.start("XYZ-7", None)
+        self.assertIn("from the scout's report .scratch/triage-XYZ-7.md: proposed tier T1, 2 files", text)
+        self.assertIn("tier T1 (path floor T0)", text)
+        ticket = tk.resolve_ticket(wt, self.settings)
+        self.assertEqual(ticket.plan().tier, "T1")
+        self.assertIn("## Triage\n\nProposed tier: T1", ticket.read("plan.md"))
+        self.assertIn("orders are never cancelled", ticket.plan().sections["triage"])
+        self.assertNotIn("The scout's report, pasted as given", ticket.read("plan.md"))
+        # the scout may write its report and nothing else
+        self.assertIsNone(self.pre("edit", {"path": ".scratch/triage-XYZ-8.md"}, agentName="scout"))
+        self.assertIn("role", self.pre("edit", {"path": "README.md"}, agentName="scout"))
+
+    def test_go_takes_a_new_ticket_from_triage_to_the_architect(self):
+        self.git("checkout", "-q", "main")
+        launched = []
+
+        def agent(root, settings, role, task, show_only=False):
+            launched.append((role, os.path.basename(root), task))
+            if role == "scout":
+                self.write(".scratch/triage-XYZ-7.md", self.TRIAGE)
+
+        real, flow._launch = flow._launch, agent
+        self.addCleanup(setattr, flow, "_launch", real)
+        # a no leaves the report for the driver to read; nothing is created
+        code, _, text = self.conduct(lambda root: flow.go(root, "XYZ-7"), ["n"])
+        self.assertIn("proposed tier T1, 2 files likely to change", text)
+        self.assertFalse(os.path.exists(os.path.join(self.worktrees, "XYZ-7")))
+        # a yes starts the ticket and hands the plan to the architect, in the ticket's worktree
+        code, _, text = self.conduct(lambda root: flow.go(root, "XYZ-7"), ["y"])
+        self.assertEqual(code, 0)
+        self.assertEqual([(role, where) for role, where, _ in launched],
+                         [("scout", os.path.basename(self.root)), ("architect", "XYZ-7")])  # the scout ran once
+        self.assertIn("from the scout's report under `## Triage`", launched[-1][2])
+        self.assertIn("the plan is not ready for approval", text)
 
     # ---- discover, resume, stats ---------------------------------------------
 

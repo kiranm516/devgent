@@ -74,7 +74,8 @@ ROLE_RULES = (
     # when the name stands alone in the agent's name: `reviewer` and `acme:reviewer` are the
     # reviewer, `security-reviewer` is a different agent and gets no rule from here.
     # These are the kit's agents: only they are held to the ticket workflow (see check_write).
-    ("scout", lambda p, f, s: False, "the scout writes nothing"),
+    # the scratch folder is open to every agent (see check_write): the scout's report goes there
+    ("scout", lambda p, f, s: False, "the scout writes only its triage report, in the scratch folder"),
     ("architect", lambda p, f, s: f is not None, "the architect writes only the ticket's artifact folder"),
     ("reviewer", lambda p, f, s: f == "review.md", "the reviewer writes only review.md"),
     ("implementer", lambda p, f, s: f not in ("plan.md", "review.md"),

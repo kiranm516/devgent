@@ -223,8 +223,9 @@ mechanical steps is due (`submit`, starting the next slice, `ready`) and otherwi
 turn it is, so the driver's loop is: `next`, hand over to the agent it names, read, accept.
 
 ```bash
-./devgent start ABC-123 --paths <files>  # driver: worktree, branch and ticket folder, at the tier the
-                                         #   path rules set for the files the scout listed
+./devgent start ABC-123                  # driver: worktree, branch and ticket folder; the tier and the
+                                         #   files come from the scout's saved report, which goes into the
+                                         #   plan (`--paths <files>` or `--tier` without a report)
 cd ../service-repo.worktrees/ABC-123     # driver: everything else runs inside the ticket's worktree
 ./devgent status                         # driver: what the plan still lacks
 ./devgent submit                         # driver: commits the ticket folder, runs the gates, then asks
@@ -245,8 +246,8 @@ cd ../service-repo.worktrees/ABC-123     # driver: everything else runs inside t
 runs each mechanical step, starts the agent whose turn it is in a session of its own inside the
 ticket's worktree, and when that session ends looks again. It stops where a person is needed:
 the plan's approval, a yes before anything is sent, and each slice, where it shows the report and
-asks `Accept S-01 and go on? [y/N]`. So a T1 ticket is `go ABC-123` (the scout triages),
-`start`, then `go` after each stop. See [Letting the CLI start the agents](#letting-the-cli-start-the-agents).
+asks `Accept S-01 and go on? [y/N]`. So a T1 ticket is `go ABC-123` (the scout triages, you
+confirm the start, the architect plans), then `go` after each stop. See [Letting the CLI start the agents](#letting-the-cli-start-the-agents).
 
 **Nothing reaches GitHub without a yes.** `submit`, `approve`, `ready`, `next` and `go` commit the ticket
 folder locally without asking, then list what they are about to send (a push, a pull request, its
@@ -259,7 +260,7 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 
 | Step | Who | Command or action |
 | --- | --- | --- |
-| 1. Triage | scout, driver | Ask the `scout` for a tier and the files. `./devgent start ABC-123 --paths <files>` takes the path floor for them as the tier (`--tier T1` names one, and is raised to the floor if it is below it) and creates the ticket's worktree, its branch and the ticket folder; `cd` into the worktree for the rest. |
+| 1. Triage | scout, driver | The `scout` proposes a tier, lists the files and saves its report as `.scratch/triage-ABC-123.md`. `./devgent start ABC-123` reads the tier and the files from it, takes the higher of the proposal and the path floor (`--tier` raises it; `--paths <files>` stands in for a report), puts the report under `## Triage` in the plan and creates the ticket's worktree, its branch and the ticket folder; `cd` into the worktree for the rest. |
 | 2. Plan | architect, reviewer | The `architect` fills `plan.md`, starting with the scout's report under `## Triage`; the `reviewer` records up to five objections. `./devgent status` names what is still missing. |
 | 3. Approve the plan | driver, approver | `./devgent submit` commits the ticket folder, runs the gates and, after a yes, pushes and opens a draft PR with the decisions in its description. The approver, in a checkout of the branch (`./devgent start ABC-123` makes one), runs `./devgent approve`: it shows each open decision with its options and recommendation and each objection, writes the answers and dispositions, commits and, after a yes, pushes and submits the approving review. Or by hand: `./devgent answer D-01 A`, `./devgent dispose O-01 accepted`, commit, push, approve on GitHub. The approver is not the driver. |
 | 4. Implement | implementer, driver | Per slice: you run `./devgent next` (or `./devgent slice start S-01`), the `implementer` builds and commits it with a `Slice: S-01` trailer and runs `./devgent slice review S-01 -m "<report>"` (refused while the slice is uncommitted, untrailered, outside its paths or over the cap), you look at it, `./devgent slice accept S-01`. A person reads every slice before the next one starts. |
@@ -273,7 +274,7 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 | `./devgent tickets` | Every ticket checked out in a worktree: tier, state, progress, folder. `-t <ticket-id>` on any ticket command acts on one of them from any folder |
 | `./devgent stats [--all] [--since <date>]` | How long the ticket took, phase by phase, from the times in `log.md`. See [Ticket stats](#ticket-stats) |
 | `./devgent go [<ticket-id>] [--print]` | Carries the ticket forward until a person is needed: runs each step `next` would, starts the agent whose turn it is with `launch.command`, and asks before accepting each slice. With a ticket id that has no folder yet it starts the scout on triage. `--print` shows the agent command and runs nothing |
-| `./devgent start <id> [--paths <files>] [--tier T0\|T1\|T2]` | Creates a git worktree for the ticket next to the main checkout, on a branch named after the ticket, with the ticket folder from the templates. The tier is the path floor for `--paths`, or `--tier` when that is higher; one of the two is needed for a new ticket, neither to join one that exists. `--path <dir>` puts the worktree elsewhere; `--here` switches the current checkout to the new branch instead |
+| `./devgent start <id> [--paths <files>] [--tier T0\|T1\|T2]` | Creates a git worktree for the ticket next to the main checkout, on a branch named after the ticket, with the ticket folder from the templates. With the scout's report saved (`<scratch>/triage-<id>.md`) it needs no option: the tier is the higher of the scout's proposal and the path floor for the files it lists, and the report goes under `## Triage` in the plan. Without a report, the tier is the path floor for `--paths`, or `--tier` when that is higher. Joining a ticket that exists needs none of these. `--path <dir>` puts the worktree elsewhere; `--here` switches the current checkout to the new branch instead |
 | `./devgent submit` | Commits what changed in the ticket folder (nothing else), runs the gates and shows them, then asks before it pushes the branch and opens the pull request (a draft for T1 and T2, with your `pr.labels`) or, if there is one, rewrites its description from the ticket. Failing gates do not stop it: before approval the answers are expected to be open |
 | `./devgent approve` | The approver's step: asks for an answer to each open decision and a disposition for each objection, commits them, then asks before it pushes and submits an approving review. Stops without approving while any is left open. GitHub does not let the PR's author approve it |
 | `./devgent ready` | Commits the ticket folder, runs the gates as CI does for a PR that is ready, and refuses while one fails. Then asks before it pushes, rewrites the PR description and marks the PR ready for review |
@@ -339,7 +340,7 @@ shows their source when offline; the business page has no diagrams.
 
 | The ticket is at | `go` does |
 | --- | --- |
-| No ticket folder (`go ABC-123`) | Starts the `scout` on triage, then names the `start` command |
+| No ticket folder (`go ABC-123`) | Starts the `scout` on triage (skipped when its report is already saved), shows the proposed tier and asks `Start ABC-123 from it? [y/N]`; a yes runs `start` and carries on in the new worktree |
 | Plan incomplete | Starts the `architect`; once the plan is complete, the `reviewer` for the plan challenge |
 | Plan complete, not approved | Runs `submit` (asks first), then stops for the approver |
 | Approved, a slice to build | Starts the slice, then the `implementer` on it |
@@ -356,8 +357,9 @@ session ends without moving the ticket, `go` stops instead of starting the same 
 
 **Not yet run against a real Copilot CLI.** The flags in the default command come from GitHub's
 documentation. Try `./devgent go --print` first, run the printed command by hand, and correct
-`launch.command` if your CLI differs. The scout's report does not travel between sessions on its
-own: the architect asks you to paste it.
+`launch.command` if your CLI differs. The scout's report travels as a file: the scout saves it in
+the scratch folder and `start` puts it into the plan. The scout's `edit` tool is new for that;
+the hook refuses the scout any write outside the scratch folder.
 
 ### Ticket stats
 

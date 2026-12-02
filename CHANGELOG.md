@@ -16,6 +16,12 @@ pass `structure`: add a `Class` column to its scenario table (see "The ticket pa
   step, starts the agent whose turn it is (scout, architect, reviewer, implementer) in its own
   session in the ticket's worktree with `DEVGENT_ROLE` set, and asks before accepting each slice.
   `--print` shows the agent command without running it. The hook blocks agents from `go`.
+- The scout saves its report as `triage-<ticket-id>.md` in the scratch folder, with a `Files
+  likely to change` list. `./devgent start <id>` then needs no `--paths` or `--tier`: it reads
+  both from the report, raises the tier to the path floor if the scout read it too low, and puts
+  the report under `## Triage` in the plan. `./devgent go <id>` asks before it starts the ticket
+  from the report and carries on with the architect. **Role change:** the scout gains the `edit`
+  tool for this one file; the hook still refuses it any write outside the scratch folder.
 - New setting `launch.command` (default `copilot --agent {agent} -i {prompt}`): how `go` starts
   a session. Not yet run against a real Copilot CLI; check it with `./devgent go --print`.
 

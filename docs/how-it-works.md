@@ -33,7 +33,7 @@ approver is a second person. Follow the numbers.
 
 ![Swimlanes for the driver, the approver, the agents and the ticket folder across the five steps](diagrams/who-does-what.svg)
 
-Each agent can write in one place only: the scout nowhere, the architect in the ticket folder, the
+Each agent can write in one place only: the scout only its report in the scratch folder, the architect in the ticket folder, the
 implementer in the active slice's paths, the reviewer in `review.md`.
 
 A fifth agent, the investigator, works outside tickets: it finds the cause of a reported issue

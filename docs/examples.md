@@ -75,14 +75,19 @@ higher floor and the hook refuses the write. Start again at that tier; only a hu
 ### Triage and plan (driver, scout, architect, reviewer)
 
 ```bash
-# In Copilot CLI: "Use the scout agent to triage ORD-142: <ticket text>"  ->  proposes T1
-./devgent tier --paths src/main/java/com/acme/orders/OrderController.java   # the floor for the scout's file list
-./devgent start ORD-142 --tier T1      # its own worktree: ORD-150 above keeps running next door
+./devgent go ORD-142                   # starts the scout: it proposes T1 and saves .scratch/triage-ORD-142.md
+                                       # "Start ORD-142 from it? [y/N]" y -> its own worktree (ORD-150 above
+                                       #   keeps running next door), the report under ## Triage, then the
+                                       #   architect on the plan and the reviewer on the plan challenge
 cd ../orders.worktrees/ORD-142
-# "Use the architect agent to write the plan for ORD-142"   -> it pastes the scout's report under ## Triage
-# "Use the reviewer agent to challenge the plan"
 ./devgent status                       # names what the plan still lacks
 ```
+
+Step by step, the same is: "Use the scout agent to triage ORD-142: <ticket text>", then
+`./devgent start ORD-142` (it reads the tier and the files from the scout's report; without a
+report, `./devgent start ORD-142 --paths <files>`), `cd` into the worktree, "Use the architect
+agent to write the plan for ORD-142" and "Use the reviewer agent to challenge the plan". Every
+`go` and `next` below has such single steps behind it, and they all still work.
 
 The plan the architect writes looks like this. The IDs are what the gates read: every `R-nn` needs
 a scenario and a slice, every `SC-nn` a named test, every slice its paths, every decision a
@@ -176,27 +181,29 @@ calls the same method, which gains the status check.
 ### Approve the plan (approver)
 
 ```bash
-git add docs/agent-work/ORD-142 && git commit -m "ORD-142 plan" && git push -u origin ORD-142
-./devgent check                        # the gates CI will run, on what is committed
-gh pr create --draft --fill
-./devgent view --md | gh pr edit --body-file -   # decisions and what needs an answer, in the PR itself
+./devgent submit                       # commits the ticket folder, runs the gates CI will run, then asks
+                                       #   before it pushes and opens the draft PR with the decisions in it
+./devgent approve                      # the approver, in their checkout of ORD-142: answers D-01, disposes
+                                       #   each objection, then asks before it pushes and approves
 ```
 
-The approver answers `D-01`, gives each objection in `review.md` a disposition, commits, then
-submits an approving review on the draft PR. See [use case 3](#3-answering-decisions-as-the-approver).
+By hand, the approver answers `D-01` with `./devgent answer`, gives each objection in `review.md`
+a disposition with `./devgent dispose`, commits, pushes, then submits an approving review on the
+draft PR. See [use case 3](#3-answering-decisions-as-the-approver).
 From here `plan.md` is frozen: any edit cancels the approval.
 
 ### Implement, one slice at a time (driver, implementer)
 
 ```bash
-./devgent slice start S-01             # the driver starts every slice
-# "Use the implementer agent to build S-01"   -> it commits with a `Slice: S-01` trailer
+./devgent go                           # starts S-01 and the implementer on it; it commits with a
+                                       #   `Slice: S-01` trailer and runs:
 ./devgent slice review S-01 -m "status check in cancel (R-01, R-02); OrderServiceTest 4 passed; no deviation"
-                                       # the implementer runs this when its commit is in
-./devgent status                       # shows the report; you read the slice's diff
-./devgent slice accept S-01            # human only
-./devgent slice start S-02             # refused until S-01 is accepted
+                                       # go then shows the report: you read the slice's diff
+                                       # "Accept S-01 and go on? [y/N]" y -> S-02, refused until S-01 is accepted
 ```
+
+By hand that is `./devgent slice start S-01`, "Use the implementer agent to build S-01", and
+`./devgent slice accept S-01` once you have read it. Accepting is always a person's step.
 
 While S-01 is active the hook refuses any write outside its `Paths`, so the implementer cannot
 drift into the controller early. `slice review` refuses while work is uncommitted, a commit lacks
@@ -206,12 +213,12 @@ before the push and not in CI.
 ### Review and merge (reviewer, approver)
 
 ```bash
-./devgent state IN_REVIEW
-# "Use the reviewer agent to review the diff"  -> findings, the reviewed commit and a brief in review.md,
-#                                                 committed by the reviewer
-git add docs/agent-work/ORD-142 && git commit -m "ORD-142 log"   # log.md, if it has uncommitted entries
-./devgent check
-gh pr ready
+./devgent go                           # accepting the last slice set IN_REVIEW; go starts the reviewer in a
+                                       #   new session: findings, the reviewed commit and a brief in
+                                       #   review.md, committed by the reviewer
+./devgent ready                        # commits log.md, runs the gates, then asks before it pushes and
+                                       #   marks the PR ready (go runs it once the review leaves nothing open)
+./devgent stats                        # how long each phase took
 ```
 
 The approver reads the review brief and the diff and approves on GitHub. After the merge, the

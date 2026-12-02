@@ -66,8 +66,7 @@ says what it is, why it waits, and what would bring it back. The implemented one
 - `./devgent go` unattended: it starts each agent interactively since December 2026
   (`launch.command`). Running the implementer and reviewer with no one watching waits on one
   session on a real CLI: `--agent` with `-p`, whether hooks inherit `DEVGENT_ROLE`, the
-  `--allow-tool` syntax, and how a question to the driver behaves without a terminal. Also open:
-  carrying the scout's report to the architect's session without a paste.
+  `--allow-tool` syntax, and how a question to the driver behaves without a terminal.
 - `sessionStart` and `subagentStart` hooks that hand each session the ticket's state. GitHub
   documents both as able to add context; the payloads need confirming on a real CLI.
 - A first release tag, and a format version in the plan (P-24).

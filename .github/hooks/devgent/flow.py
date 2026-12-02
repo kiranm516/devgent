@@ -66,8 +66,53 @@ def _triage_tier(root, settings, tier, paths):
     return chosen
 
 
+def triage_report(root, settings, ticket_id):
+    """The scout's saved report for a ticket as (file, text, proposed tier or None, files likely
+    to change), or None when there is none. The scout writes it in the scratch folder of the
+    checkout it ran in, which is where `start` runs too."""
+    rel = "%s/triage-%s.md" % (settings.scratch_dir, ticket_id)
+    try:
+        with open(os.path.join(root, rel), encoding="utf-8") as fh:
+            text = fh.read().strip()
+    except OSError:
+        return None
+    tier = re.search(r"(?im)^\W*Proposed tier\W+(T[012])\b", text)
+    files, listing = [], False
+    for line in text.splitlines():
+        bullet = re.match(r"\s*[-*]\s+`?([^`\s]+)", line)
+        if re.match(r"\W*Files likely to change\b", line, flags=re.I):
+            listing = True
+        elif listing and bullet:
+            files.append(bullet.group(1).split(":")[0])
+        elif listing and line.strip():
+            listing = False
+    return rel, text, tier.group(1) if tier else None, files
+
+
+def _paste_triage(root, ticket, text):
+    """Put the scout's report under `## Triage` in a scaffolded plan.md, in place of the comment."""
+    path = os.path.join(root, ticket.rel("plan.md"))
+    with open(path, encoding="utf-8") as fh:
+        plan = fh.read()
+    new = re.sub(r"(?s)(\n## Triage\n\n)<!--.*?-->\n", lambda m: m.group(1) + text + "\n", plan, count=1)
+    if new == plan:
+        return False
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(new)
+    return True
+
+
+def _scaffold(where, settings, ticket_id, tier, report):
+    ci.new_ticket(where, ticket_id, tier)
+    ticket = tk.Ticket(where, settings, ticket_id)
+    ticket.append_log("ticket started, tier %s" % tier)
+    if report and _paste_triage(where, ticket, report[1]):
+        print("put the scout's report (%s) under `## Triage` in %s" % (report[0], ticket.rel("plan.md")))
+
+
 def start(root, ticket_id, tier=None, here=False, path=None, paths=None):
     """Create the ticket's worktree and branch (unless already on its branch) and scaffold its folder.
+    Returns the folder the ticket lives in.
 
     The default is one git worktree per ticket, so several tickets can be worked on at once:
     the checkout `start` runs in keeps its branch, and the ticket lives in its own folder next to
@@ -80,6 +125,13 @@ def start(root, ticket_id, tier=None, here=False, path=None, paths=None):
     folder = "%s/%s" % (settings.artifact_root, ticket_id)
     if os.path.exists(os.path.join(root, folder)):
         raise FlowError("%s already exists" % folder)
+    report = triage_report(root, settings, ticket_id)
+    if report and not paths and (report[2] or report[3]):
+        # the scout proposes, the path rules set the floor, and --tier still raises it
+        paths = report[3] or None
+        tier = max(t for t in (tier, report[2]) if t)
+        print("from the scout's report %s: proposed tier %s, %d files likely to change"
+              % (report[0], report[2] or "none", len(report[3])))
     # .git/info/exclude is shared by every worktree of the repository
     tk.git_exclude(root, "/%s/" % settings.scratch_dir, "scratch files; never commit them")
     branch = tk.git(root, "rev-parse", "--abbrev-ref", "HEAD", check=False)
@@ -88,10 +140,10 @@ def start(root, ticket_id, tier=None, here=False, path=None, paths=None):
         if not tk._names(ticket_id, branch):
             tk.git(root, "switch", "-c", ticket_id)
             print("switched to new branch %s" % ticket_id)
-        ci.new_ticket(root, ticket_id, tier)
-        tk.Ticket(root, settings, ticket_id).append_log("ticket started, tier %s" % tier)
-        print("next: have the scout and architect fill %s/plan.md, then run `./devgent status`" % folder)
-        return
+        _scaffold(root, settings, ticket_id, tier, report)
+        print("next: `./devgent go` starts the architect on %s/plan.md; `./devgent status` shows what "
+              "it still lacks" % folder)
+        return root
 
     for other, other_branch in tk.worktrees(root):
         if other_branch and tk._names(ticket_id, other_branch):
@@ -118,10 +170,10 @@ def start(root, ticket_id, tier=None, here=False, path=None, paths=None):
     if os.path.exists(os.path.join(dest, folder)):
         print("%s is already there; nothing scaffolded" % folder)
     else:
-        ci.new_ticket(dest, ticket_id, tier)
-        tk.Ticket(dest, settings, ticket_id).append_log("ticket started, tier %s" % tier)
-    print("next: `cd %s`, have the scout and architect fill %s/plan.md, then run `./devgent status`"
-          % (dest, folder))
+        _scaffold(dest, settings, ticket_id, tier, report)
+    print("next: `cd %s`, then `./devgent go` starts the architect on %s/plan.md; `./devgent status` "
+          "shows what it still lacks" % (dest, folder))
+    return dest
 
 
 def _one_line(text):
@@ -309,6 +361,9 @@ def next_action(root, settings, ticket, plan, log, approval):
             if any(not e.startswith("review.md") for e in authors):
                 turn = ("architect", "Write the plan for ticket %s. If `## Triage` is empty, ask the driver "
                                      "for the scout's report first." % ticket.id)
+                if plan.sections.get("triage"):
+                    turn = ("architect", "Write the plan for ticket %s from the scout's report under "
+                                         "`## Triage`." % ticket.id)
             return ("agent",) + turn, (
                 "the plan is not ready for approval (%d issues; `./devgent check` lists them once the ticket "
                 "folder is committed): the %s's turn. First: %s" % (len(authors), turn[0], authors[0]))
@@ -753,11 +808,21 @@ def go(root, ticket_id=None, show_only=False):
     settings = config.load_settings(root)
     if tk.resolve_ticket(root, settings) is None and ticket_id:
         # no ticket yet: triage comes first, and the scout needs no ticket folder
-        _launch(root, settings, "scout", "Triage ticket %s: propose a tier and list the files it will "
-                                         "change." % ticket_id, show_only)
-        print("\nnext: `./devgent start %s --paths <the files the scout listed>`, then `./devgent go` in "
-              "the worktree it creates" % ticket_id)
-        return 0
+        if show_only or triage_report(root, settings, ticket_id) is None:
+            _launch(root, settings, "scout", "Triage ticket %s and save your report as %s/triage-%s.md."
+                    % (ticket_id, settings.scratch_dir, ticket_id), show_only)
+        report = None if show_only else triage_report(root, settings, ticket_id)
+        if report is None:
+            print("\nnext: `./devgent start %s` once the scout's report is saved (or `--paths <files>` "
+                  "without one), then `./devgent go` in the worktree it creates" % ticket_id)
+            return 0
+        print("\nthe scout's report is in %s: proposed tier %s, %d files likely to change. The path rules "
+              "set the floor." % (report[0], report[2] or "none", len(report[3])))
+        if _ask("Start %s from it? [y/N] " % ticket_id).lower() not in ("y", "yes"):
+            print("next: read the report, then `./devgent start %s` (`--tier` raises the tier)" % ticket_id)
+            return 0
+        root = start(root, ticket_id)
+        print("the ticket lives in %s: run later commands there, or with `-t %s`" % (root, ticket_id))
     settings, ticket, plan = _ticket_with_plan(root)
     last = None
     for _ in range(50):  # a ticket has far fewer steps; this only stops a loop that cannot end
