@@ -1782,6 +1782,22 @@ class InstallTest(unittest.TestCase):
             install.install(self.target, REPO)
         self.assertEqual(self.read("docs/agent-work/_templates/adr.md"), "ours")
 
+    def test_manifest_is_not_a_json_file_copilot_would_read_as_hooks(self):
+        install.install(self.target, REPO)
+        hooks = os.path.join(self.target, ".github/hooks")
+        found = sorted(os.path.relpath(os.path.join(base, name), hooks).replace(os.sep, "/")
+                       for base, _, files in os.walk(hooks) for name in files if name.endswith(".json"))
+        self.assertEqual(found, ["devgent.json"])
+
+    def test_update_moves_a_manifest_written_as_json(self):
+        install.install(self.target, REPO)
+        os.rename(os.path.join(self.target, install.MANIFEST), os.path.join(self.target, install.LEGACY_MANIFEST))
+        self.assertEqual(install.modified_shared_files(self.target), [])
+        again = install.install(self.target, REPO)
+        self.assertIsNotNone(again["previous"])
+        self.assertTrue(os.path.isfile(os.path.join(self.target, install.MANIFEST)))
+        self.assertFalse(os.path.exists(os.path.join(self.target, install.LEGACY_MANIFEST)))
+
     def test_manifest_cannot_point_install_outside_the_kit_paths(self):
         install.install(self.target, REPO)
         victim = os.path.join(os.path.dirname(self.target), "victim-%s.txt" % os.path.basename(self.target))

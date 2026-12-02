@@ -67,6 +67,13 @@ pass `structure`: add a `Class` column to its scenario table (see "The ticket pa
   by the default agent is no longer refused.
 - The hook no longer treats an agent named `explore` (Copilot's built-in explorer) as the scout.
 
+### Install
+
+- The install manifest is now `.github/hooks/devgent/MANIFEST`, without the `.json` extension.
+  Copilot reads every JSON file under `.github/hooks/` as a hook configuration and reported the
+  manifest as an invalid one ("Invalid hook config version", "hooks must be an object").
+  `./devgent update` moves an existing `MANIFEST.json`; commit the rename with the update.
+
 ## v0.1.0 (2026-12-01)
 
 The first tagged release. Pin it with `./devgent update --ref v0.1.0`.

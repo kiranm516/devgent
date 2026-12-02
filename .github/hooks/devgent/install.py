@@ -15,7 +15,11 @@ import tempfile
 
 from . import config, ticket as tk
 
-MANIFEST = ".github/hooks/devgent/MANIFEST.json"
+# No `.json` extension: Copilot reads every JSON file under `.github/hooks/` as a hook
+# configuration and reports the manifest as an invalid one.
+MANIFEST = ".github/hooks/devgent/MANIFEST"
+LEGACY_MANIFEST = ".github/hooks/devgent/MANIFEST.json"  # where installs up to v0.1.0 wrote it
+MANIFESTS = (MANIFEST, LEGACY_MANIFEST)
 AGENTS_MARKER = "devgent:agents-md"
 
 # Replaced on every install. Directories are replaced whole.
@@ -144,6 +148,9 @@ def _write_manifest(root, manifest):
     with open(os.path.join(root, MANIFEST), "w", encoding="utf-8") as fh:
         json.dump(manifest, fh, indent=2, sort_keys=True)
         fh.write("\n")
+    legacy = os.path.join(root, LEGACY_MANIFEST)
+    if os.path.isfile(legacy):
+        os.remove(legacy)
 
 
 def kit_root():
@@ -156,11 +163,13 @@ def sha256(path):
 
 
 def read_manifest(root):
-    try:
-        with open(os.path.join(root, MANIFEST), encoding="utf-8") as fh:
-            return json.load(fh)
-    except (OSError, ValueError):
-        return None
+    for rel in MANIFESTS:
+        try:
+            with open(os.path.join(root, rel), encoding="utf-8") as fh:
+                return json.load(fh)
+        except (OSError, ValueError):
+            continue
+    return None
 
 
 def _kit_files(kit):
@@ -174,7 +183,7 @@ def _kit_files(kit):
             dirs[:] = [d for d in dirs if d != "__pycache__"]
             for name in files:
                 rel = os.path.relpath(os.path.join(base, name), kit).replace(os.sep, "/")
-                if rel != MANIFEST and not name.endswith(".pyc"):
+                if rel not in MANIFESTS and not name.endswith(".pyc"):
                     out.append(rel)
     return sorted(out)
 
@@ -220,7 +229,7 @@ def conflicts(target, kit, previous):
             found += [os.path.relpath(os.path.join(base, n), target).replace(os.sep, "/")
                       for n in files if not n.endswith(".pyc")]
         for rel in found:
-            if rel == MANIFEST or rel in known:
+            if rel in MANIFESTS or rel in known:
                 continue
             if rel not in shipped:
                 out.append((rel, "not part of the kit; it would be deleted"))
