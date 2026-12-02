@@ -55,8 +55,10 @@ says what it is, why it waits, and what would bring it back. The implemented one
 ## Parts left out of implemented proposals
 
 - `./devgent check` on the working tree, not only on commits (P-03). It prints a note today.
-- A check that each test named in the test matrix exists (P-12).
-- A check that every changed file is in the change map (P-13).
+- A check that each test named in the test matrix exists (P-12). `./devgent view` shows it per
+  test since December 2026; no gate reads it.
+- A check that every changed file is in the change map (P-13). `./devgent view` lists the ones
+  that are not under Drift since December 2026; no gate reads it.
 - `parent` and `related` ticket fields for stacked tickets (P-19).
 - A `Manual` test level for requirements no automated test can cover (P-22).
 - `./devgent dispose` to write human dispositions without a checkout (P-23).

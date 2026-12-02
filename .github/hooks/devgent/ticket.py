@@ -466,6 +466,29 @@ CORE_SECTIONS = (
     "design", "test matrix", "slices", "decision list",
 )
 TASK_NOTE_SECTIONS = ("goal", "files", "checks")
+# The classes of scenario a plan considers, with the words that name each in a scenario's
+# `Class` cell or on a `- Not applicable:` line. `other: <what>` is the way out for a change
+# these do not describe.
+SCENARIO_CLASSES = (
+    ("happy path", ("happy",)),
+    ("validation failure", ("valid",)),
+    ("authorization failure", ("auth", "forbidden", "permission")),
+    ("unknown resource", ("unknown", "not found", "missing resource")),
+    ("downstream error or timeout", ("downstream", "upstream", "timeout")),
+    ("duplicate request", ("duplicate", "idempot", "retry", "retries")),
+)
+
+
+def scenario_class(text):
+    """The name of the class a cell or line names; `other: <what>` as written, in lower case;
+    None when it names no class."""
+    low = " ".join((text or "").strip().strip("*_`").lower().split())
+    if re.match(r"other\b\W*\w", low):
+        return low
+    for name, words in SCENARIO_CLASSES:
+        if any(w in low for w in words):
+            return name
+    return None
 DISPOSITIONS = ("accepted", "rejected", "deferred")
 
 
@@ -497,13 +520,22 @@ def check_plan_structure(plan):
     reqs = sorted(set(re.findall(r"^\s*[-*]\s+\**(R-\d+)\b", sec["requirements"], flags=re.M)))
     if not reqs:
         errors.append("Requirements: no numbered criteria (`- R-01: ...`)")
-    scenarios = {}
+    scenarios, unclassed = {}, []
     for row in table_rows(sec["scenarios and api contract"]):
         m = re.search(r"SC-\d+", row.get("id", ""))
         if m:
             scenarios[m.group(0)] = set(re.findall(r"R-\d+", " ".join(row.values())))
+            if not scenario_class(row.get("class", "")):
+                unclassed.append(m.group(0))
     if not scenarios:
         errors.append("Scenarios: no scenario table rows with an `SC-nn` id")
+    if unclassed:
+        allowed = "happy path, validation, authorization, unknown resource, downstream, duplicate, or `other: <what>`"
+        if len(unclassed) == len(scenarios):
+            errors.append("Scenarios: the table needs a `Class` column naming each row's class: " + allowed)
+        else:
+            errors.append("Scenarios: %s %s no class in the `Class` column. Write one of: %s" % (
+                ", ".join(sorted(unclassed)), "names" if len(unclassed) == 1 else "name", allowed))
     tested = set()
     for row in table_rows(sec["test matrix"]):
         ids = set(re.findall(r"SC-\d+", row.get("scenario", "")))

@@ -32,10 +32,10 @@ Reject orders without a customer id.
 - R-02: A valid request is stored.
 
 ## Scenarios and API contract
-| ID | Scenario | Covers | Expected result |
-| --- | --- | --- | --- |
-| SC-01 | Missing customer id | R-01 | 400 |
-| SC-02 | Valid order | R-02 | 201 |
+| ID | Scenario | Class | Covers | Expected result |
+| --- | --- | --- | --- | --- |
+| SC-01 | Missing customer id | Validation | R-01 | 400 |
+| SC-02 | Valid order | Happy path | R-02 | 201 |
 
 ## Design
 Current flow, proposed flow.
@@ -250,6 +250,19 @@ class StructureTest(unittest.TestCase):
         self.assertEqual(tk.check_plan_structure(p), [])
         self.assertEqual(p.slices["S-01"], ["src/main/java/app/OrderService.java", "src/test/java/app/**"])
         self.assertEqual(p.slices["S-02"], ["src/main/java/app/OrderRepository.java"])
+
+    def test_every_scenario_names_its_class(self):
+        allowed = "happy path, validation, authorization, unknown resource, downstream, duplicate, or `other: <what>`"
+        old = (plan().replace("| Validation ", "").replace("| Happy path ", "").replace("| Class ", "")
+               .replace("| --- | --- | --- | --- | --- |", "| --- | --- | --- | --- |"))
+        self.assertEqual(tk.check_plan_structure(tk.Plan(old)), [
+            "Scenarios: the table needs a `Class` column naming each row's class: " + allowed])
+        for cell in ("", "edge case", "other", "TBD"):
+            self.assertEqual(tk.check_plan_structure(tk.Plan(plan().replace("| Validation |", "| %s |" % cell))), [
+                "Scenarios: SC-01 names no class in the `Class` column. Write one of: " + allowed], cell)
+        for cell in ("validation failure", "**Authorization**", "Unknown resource", "downstream timeout",
+                     "Duplicate request", "other: scheduled job", "Other - message consumer"):
+            self.assertEqual(tk.check_plan_structure(tk.Plan(plan().replace("| Validation |", "| %s |" % cell))), [], cell)
 
     def test_unanswered_decision_fails(self):
         for answer in ("", "TBD"):
@@ -1116,6 +1129,144 @@ class RepoTest(unittest.TestCase):
         self.assertIn("| S-01 | validation | not started |  |", out)
         self.ticket(log=self.APPROVED_LOG)
         self.assertIn("Nothing is waiting for a human.", self.run_cli("view", "--md")[1])
+
+    def lenses(self, text):
+        self.write("docs/agent-work/ABC-1/plan.md", text)
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        return view.Model(self.settings, ticket), view.render(self.settings, ticket)
+
+    def test_view_shows_behaviour_as_rules_with_examples(self):
+        self.ticket(answer="")
+        classed = (plan(answer="")
+                   .replace("Reject orders without a customer id.",
+                            "Today: orders without a customer are stored.\n\nAfter: they are rejected.\n\n"
+                            "Out of scope: guest checkout.")
+                   .replace("| R-01 | 400 |", "| R-01 | 400 or a default, see D-01 |")
+                   .replace("| SC-02 | Valid order | Happy path | R-02 | 201 |",
+                            "| SC-02 | Valid order | Happy path | R-02 | 201 |\n"
+                            "| SC-03 | Nightly re-check | other: scheduled job | R-02 | stored |\n\n"
+                            "- Not applicable: downstream errors, the change adds no outbound call\n"
+                            "- Not applicable: duplicate requests, <b>creation</b> is not retried"))
+        model, page = self.lenses(classed)
+        self.assertEqual(model.sc_class, {"SC-01": "validation failure", "SC-02": "happy path",
+                                          "SC-03": "other: scheduled job"})
+        self.assertEqual(model.waits_on("SC-01"), ["D-01"])
+        self.assertIn("<b>2 rules, 3 examples.</b> 1 example waits on a decision.", page)
+        self.assertIn("<b>Other: scheduled job</b><small>1 example: SC-03</small>", page)
+        self.assertIn("<h3>Today</h3><p>Orders without a customer are stored.</p>", page)
+        self.assertIn("<b>Out of scope:</b> guest checkout.", page)
+        self.assertIn('<li class="ex pending" id="SC-01">', page)
+        self.assertIn('waits on <a href="#D-01">D-01</a>', page)
+        # a class with a scenario, one the plan rules out, and two nobody mentioned
+        self.assertIn("<b>Validation failure</b><small>1 example: SC-01</small>", page)
+        self.assertIn("<b>Downstream error or timeout</b><small>Not applicable: downstream errors,", page)
+        self.assertIn("2 classes of scenario have neither an example nor a reason.", page)
+        self.assertIn('<b class="bad">Unknown resource</b>', page)
+        self.assertNotIn("<b>creation</b>", page)
+        # a plan written before the Class column says so and flags nothing
+        page = self.lenses(plan().replace("| Validation ", "").replace("| Happy path ", "").replace("| Class ", "")
+                           .replace("| --- | --- | --- | --- | --- |", "| --- | --- | --- | --- |"))[1]
+        self.assertIn("The plan names no class per scenario", page)
+        self.assertNotIn("neither an example nor a reason", page)
+        # a requirement no scenario covers
+        self.assertIn("No example covers this rule.", self.lenses(plan().replace("| SC-02 | Valid order | Happy path | R-02 | 201 |\n", ""))[1])
+
+    def test_view_shows_coverage_by_level_and_which_tests_exist(self):
+        self.ticket()
+        self.write("src/test/java/app/OrderServiceTest.java", "class OrderServiceTest { void rejectsMissingCustomer() {} }")
+        self.write("src/test/java/app/OrderFlowIT.java", "class OrderFlowIT { void somethingElse() {} }")
+        model, page = self.lenses(plan())
+        self.assertTrue(model.test_exists("OrderServiceTest.rejectsMissingCustomer"))
+        self.assertFalse(model.test_exists("OrderFlowIT.storesOrder"))       # the class is there, the test is not
+        self.assertFalse(model.test_exists("NoSuchTest.anything"))
+        self.assertEqual(model.slices_for("SC-01"), ["S-01"])                # named on the slice
+        self.assertEqual(model.slices_for("SC-02"), ["S-02"])                # through R-02
+        self.assertIn("<b>2 of 2 scenarios have a named test.</b> 1 of 2 tests exist in the tree.", page)
+        self.assertIn("<th>Unit</th><th>Web slice</th><th>Integration</th><th>Contract</th>", page)
+        self.assertIn('<i class="dot exists" title="exists in the tree"></i>OrderServiceTest.<wbr>rejectsMissingCustomer', page)
+        self.assertIn("<td>Tests per level</td><td>1</td><td>0</td><td>1</td><td>0</td>", page)
+        page = self.lenses(plan().replace("| SC-02 | Integration | OrderFlowIT.storesOrder |",
+                                          "| SC-02 | Smoke | OrderFlowIT.storesOrder |"))[1]
+        self.assertIn("<th>Contract</th><th>Smoke</th>", page)               # a level the template does not list
+
+    def test_view_business_page_is_one_file_for_people_without_github(self):
+        self.ticket(answer="")
+        code, out = self.run_cli("view", "--business")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.strip().endswith("ABC-1-business.html"))
+        with open(out.strip()) as fh:
+            page = fh.read()
+        self.assertIn("for the product owner and business analyst · plan version 1 · commit", page)
+        self.assertIn("<b>2 rules, 2 examples.</b>", page)
+        self.assertIn("How to answer:", page)
+        for dev_only in ("<script", "<input", "http", "OrderServiceTest", "Tests per level", "./devgent"):  # one file, no network
+            self.assertNotIn(dev_only, page)
+        self.ticket(tier="T0")
+        self.assertEqual(self.run_cli("view", "--business")[0], 1)
+
+    def test_view_shows_what_the_plan_assumes(self):
+        self.ticket()
+        page = self.lenses(plan())[1]
+        self.assertIn("The plan has no <code>## Triage</code> section", page)
+        model, page = self.lenses(
+            plan().replace("| src/main/java/app/OrderService.java | validate | R-01 |",
+                           "| src/main/java/app/OrderService.java | validate | R-01 |\n"
+                           "| src/main/java/app/OrderRepository.java | store (tentative) | R-02 |")
+            + "\n## Triage\n```\nProposed tier: T1\n\nObserved (with evidence)\n- validation is in the service\n\n"
+              "Assumed (not verified)\n- every caller sends JSON,\n  the gateway config would confirm it\n\n"
+              "Unknown (questions, with a suggested owner)\n- does billing read the <b>field</b>?\n```\n"
+              "\n## Open questions\n| ID | Question | Owner | Blocking | Answer source | Status |\n"
+              "| --- | --- | --- | --- | --- | --- |\n| Q-01 | Guest orders? | Ana | no | | open |\n"
+              "| Q-02 | Old clients? | Ben | no | mail | answered |\n")
+        self.assertEqual(model.triage, {"assumed": ["every caller sends JSON, the gateway config would confirm it"],
+                                        "unknown": ["does billing read the <b>field</b>?"]})
+        self.assertIn("<b>1 assumption, 1 unknown, 1 tentative location, 1 open question.</b>", page)
+        self.assertIn("<code>src/main/java/app/OrderRepository.java</code> store (tentative)", page)
+        self.assertIn("<b>Q-01</b> Guest orders?", page)
+        self.assertNotIn("Old clients?</", page.split('id="behaviour"')[0].split('id="assumptions"')[1])
+        self.assertNotIn("<b>field</b>", page)
+
+    def test_view_walks_each_slice_and_shows_what_moved_from_the_plan(self):
+        self.ticket(log=self.APPROVED_LOG)
+        self.assertIn("No code on this branch yet, and the plan is on its first version.", self.lenses(plan())[1])
+        self.slice_commit(self.SRC, 10)
+        self.slice_commit("src/test/java/app/OrderServiceTest.java", 40)
+        self.assertIn("Nothing moved:", self.lenses(plan())[1])
+        self.slice_commit("src/main/java/app/Extra.java", 5)
+        self.slice_commit("README.md", 2, trailer=None)
+        self.write("docs/agent-work/ABC-1/log.md", self.APPROVED_LOG + "- 2026-12-01 slice S-01 accepted\n"
+                   "- 2026-12-01 report S-01: validation; 4 passed\n- 2026-12-01 slice S-02 accepted\n"
+                   "- 2026-12-01 override slice-size by Ana: generated code\n")
+        self.write("docs/agent-work/ABC-1/review.md", review() + (
+            "## Diff findings\n### Round 1\n\nReviewed head: `abc1234def`\n\n"
+            "| ID | Severity | File:line | Failure scenario | Recommended fix | Type | Action | Status |\n"
+            "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+            "| F-01 | major | `OrderService.java:3` | null id | check | defect | fix | open |\n"))
+        model, page = self.lenses(
+            plan().replace("plan_version: 1", "plan_version: 2").replace("- R-02: A valid", "- R-02: Every valid")
+            .replace("## Scenarios", "- R-03: Orders are audited.\n\n## Scenarios")
+            .replace("| src/main/java/app/OrderService.java | validate | R-01 |",
+                     "| src/main/java/app/OrderService.java | validate | R-01 |\n"
+                     "| src/main/java/app/OrderRepository.java | store | R-02 |"))
+        self.assertEqual([(c[1], c[2]) for c in model.history()], [("work", "S-01")] * 3 + [("work", None)])
+        card = page.split('<div class="card" id="S-01">')[1].split('<div class="card" id="S-02">')[0]
+        self.assertIn("<b>2 slices:</b> 2 accepted. 4 commits change files on the branch.", page)
+        self.assertIn("<dt>Delivers</dt><dd><b class='id'>SC-01</b> Missing customer id<br><small>R-01</small>", card)
+        self.assertIn('<i class="dot"></i>OrderServiceTest.rejectsMissingCustomer <small>Unit</small>', card)  # file, no such test
+        self.assertLess(card.index("OrderServiceTest.java</code> <small>40 lines"), card.index("OrderService.java</code> <small>10"))
+        self.assertIn("Extra.java</code> <small>5 lines</small> <span class=\"bad\">outside the slice's paths", card)
+        self.assertIn('<dt>Findings</dt><dd><a href="#F-01"><b>F-01</b></a> major, open: null id', card)
+        self.assertIn("<dt>Report</dt><dd>validation; 4 passed</dd>", card)
+        self.assertIn("<td>S-01</td><td>S-01</td></tr>", page)              # the change map: owner, then who changed it
+        self.assertIn("<b>5 things moved from the plan.</b>", page)
+        self.assertIn("<h3>2 files changed that the change map does not list</h3>", page)
+        self.assertIn("<code>README.md</code> <small>no slice</small>", page)
+        self.assertIn("<h3>1 planned file no commit changed, though its slice is accepted</h3>"
+                      "<ul><li><code>src/main/java/app/OrderRepository.java</code>", page)
+        self.assertIn("<h3>1 commit changes files and names no slice</h3>", page)
+        self.assertIn("<h3>Plan version 2 against version 1</h3><ul><li>added: <b class='id'>R-03</b></li>"
+                      "<li>changed: <b class='id'>R-02</b></li></ul>", page)
+        self.assertIn("<code>slice-size</code> by Ana: generated code", page)
 
     # ---- worktrees: one checkout per ticket ---------------------------------
 

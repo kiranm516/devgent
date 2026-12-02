@@ -7,7 +7,39 @@ update never requires one unless this file says so.
 
 ## Unreleased
 
-Settings: none required.
+Settings: none required. A plan already in flight must name a class on every scenario row to
+pass `structure`: add a `Class` column to its scenario table (see "The ticket page" below).
+
+### The ticket page
+
+- `./devgent view` replaces the requirement-to-test drawing with two views. **Behaviour** shows
+  each requirement as a rule with the scenarios that are its examples, the plan's `Today:` and
+  `After:` paragraphs side by side, and which examples wait on an unanswered decision.
+  **Coverage** shows each scenario against the test levels with the named test in its cell,
+  whether that test exists in the tree yet, the slice that delivers it, and every scenario
+  nothing tests. The page opens with links to its parts.
+- The page gains **Assumptions**: what the scout assumed or did not know (read from the report
+  under `## Triage`), change-map locations marked tentative and open questions, in one list of
+  what the plan takes as true without proof.
+- **Slices** is now a card per slice in reading order: the scenarios it delivers, their tests,
+  its commits, the files they changed with tests first, the report and the review findings on
+  those files. The change map under the cards says which slice has changed each file.
+- The page gains **Drift**: changed files the change map does not list, planned files no commit
+  changed though their slice is accepted, commits that name no slice, what the plan's latest
+  version added, changed or removed against the one before, and overrides. It reports; no gate
+  reads it.
+- New: `./devgent view --business` writes the page for a product owner or business analyst, who
+  have no GitHub access: behaviour, decisions and open questions in one file with no script and
+  nothing loaded from the network, stamped with the plan version and commit. Attach it to the
+  tracker ticket. Their answer comes back through a person, who records it with its source.
+- The plan template's scenario table gains a `Class` column, and a class that cannot occur gets
+  a `- Not applicable: <class>, <reason>` line under the table. The page then shows which
+  classes have an example, which are ruled out, and which nobody mentioned.
+- **Gate change:** `structure` fails a scenario row that names no class. The classes are happy
+  path, validation, authorization, unknown resource, downstream and duplicate; `other: <what>`
+  is for a row none of them describes. CI does not check that every class has a row or a
+  `Not applicable` line: the reviewer's plan challenge does, from the code, and raises the
+  missing ones as one objection for the approver to disposition.
 
 ### Gates
 

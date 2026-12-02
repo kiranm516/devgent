@@ -9,7 +9,7 @@ Every day
       start S-01 --reopen "F-01" reopen an accepted slice for a fix round (human only)
   state <STATE> [reason]         set the ticket's state
   check                          run the pull request gates locally, on what is committed
-  view [--open|--md]             one generated page: what needs you, decisions, trace, slices
+  view [--open|--md|--business]  the ticket page: needs you, assumptions, behaviour, coverage, slices, drift
                                  (--md: a summary for the pull request, `gh pr edit --body-file -`)
   answer D-01 A [note]           write the approver's answer to a decision into plan.md
   override <gate> <reason>       record a human override of one gate (slice-size:S-03 for one slice)
@@ -84,8 +84,12 @@ def _parser():
     p.add_argument("reason", nargs="*")
     p = sub.add_parser("view")
     p.add_argument("--open", action="store_true", help="open the page in the default browser")
-    p.add_argument("--md", action="store_true",
-                   help="print a markdown summary instead: what needs a human, decisions, slices, review brief")
+    kind = p.add_mutually_exclusive_group()
+    kind.add_argument("--md", action="store_true",
+                      help="print a markdown summary instead: what needs a human, decisions, slices, review brief")
+    kind.add_argument("--business", action="store_true",
+                      help="write the page for a product owner or business analyst instead: behaviour, decisions "
+                           "and open questions in one file to attach to the tracker ticket")
     p = sub.add_parser("answer")
     p.add_argument("decision")
     p.add_argument("answer", nargs="+")
@@ -299,7 +303,7 @@ def main(argv=None):
     elif args.cmd == "answer":
         flow.answer(root, args.decision, " ".join(args.answer))
     elif args.cmd == "view":
-        return view.run(root, args.open, args.md)
+        return view.run(root, args.open, args.md, args.business)
     elif args.cmd == "override":
         flow.override(root, args.gate, " ".join(args.reason))
     else:

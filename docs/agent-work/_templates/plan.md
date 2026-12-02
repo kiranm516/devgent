@@ -16,7 +16,11 @@ Delete each comment, this one included, once the section under it is filled.
 
 ## Problem and outcome
 
-<!-- What is needed and why. What is explicitly out of scope. -->
+<!-- What is needed and why, in words a product owner reads. Three short paragraphs:
+Today: <what happens now>
+After: <what happens once this is merged>
+Out of scope: <what is deliberately not done>
+`./devgent view` shows Today and After side by side. -->
 
 ## Triage
 
@@ -31,13 +35,17 @@ Delete each comment, this one included, once the section under it is filled.
 
 ## Scenarios and API contract
 
-<!-- The happy path, and each of these that can happen here: validation failures,
-authorization failures, unknown resources, downstream errors and timeouts, duplicate requests.
-A class that cannot occur needs no row. Every R-nn must appear in a Covers cell.
-For endpoints add method, path, auth, and request/response examples in the service's real error format. -->
+<!-- One row per example. Class is one of: happy path, validation, authorization,
+unknown resource, downstream, duplicate; or `other: <what>` when none describes the row.
+CI fails a row without one. A class that cannot occur here gets no row but one
+line under the table, so a reader can tell "ruled out" from "forgotten":
+- Not applicable: downstream, the change adds no outbound call
+Every R-nn must appear in a Covers cell. An expected result that depends on a decision names
+it (D-01). For endpoints add method, path, auth, and request/response examples in the
+service's real error format. -->
 
-| ID | Scenario | Covers | Expected result |
-| --- | --- | --- | --- |
+| ID | Scenario | Class | Covers | Expected result |
+| --- | --- | --- | --- | --- |
 
 ## Design
 
@@ -47,8 +55,8 @@ Add a Mermaid diagram when a trigger applies, and only then:
 - a status or lifecycle field gains or changes a transition: stateDiagram-v2
 - steps must happen in an order across deploys (migration, backfill, flag): flowchart
 - T2: the current and the proposed flow, one diagram each
-`./devgent view` draws the requirement-to-test trace and the slice-to-file map
-from the tables below: never draw those by hand. -->
+`./devgent view` draws the rules with their examples, the scenario-to-test coverage and the
+slice-to-file map from the tables: never draw those by hand. -->
 
 ### Change map
 
@@ -85,7 +93,8 @@ tests are the test matrix rows of the scenarios it covers. Copy this block per s
 commitments to other teams. Usually none to five; if there is none, write "None." here
 and do not invent one. One block per decision; CI needs at least two options, a
 recommendation and the approver's answer. The approver writes the answer line, or runs
-`./devgent answer D-01 A`. Copy this block per decision:
+`./devgent answer D-01 A`. An answer that came from outside GitHub names its source after the
+letter: the tracker comment, or the person and the date. Copy this block per decision:
 
 ### D-01: <the question, answerable with one of the options>
 - Why a human: <what makes this not the agent's call>

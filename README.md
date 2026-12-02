@@ -216,7 +216,8 @@ git add docs/agent-work && git commit    # driver: commit the plan; `check` and 
 gh pr create --draft --fill              # driver: put the plan in front of the approver
                                          #   (`status` prints this with your `pr.labels`)
 ./devgent view --md | gh pr edit --body-file -   # driver: decisions and open items into the PR
-./devgent view --open                    # approver: decisions, trace and what needs an answer
+./devgent view --open                    # approver: decisions, behaviour, coverage and what needs an answer
+./devgent view --business                # driver: one file for the product owner and analyst, to attach to the ticket
 ./devgent answer D-01 A                  # approver: then commit, push, approve the PR
 ./devgent slice start S-01               # driver: then the implementer builds it
 ./devgent slice review S-01 -m "<report>"   # implementer: slice is committed
@@ -242,7 +243,7 @@ gh pr ready                              # driver: the approver reviews the diff
 | `./devgent slice start\|review\|accept S-01` | Moves a slice forward. Refuses a second slice while one is in progress or awaiting review. `review -m "<report>"` records the implementer's one-line report and first runs the slice's gates; `start --reopen "<findings>"` reopens an accepted slice for a fix round. |
 | `./devgent state <STATE> [reason]` | Sets the state on line 1 of `log.md` and logs the change. `BLOCKED` and `ABANDONED` need a reason. |
 | `./devgent check` | Runs the CI gates locally, on what is committed |
-| `./devgent view [--open\|--md]` | `--md` prints a markdown summary for the pull request. Otherwise writes one HTML page for the ticket and prints its path: what is waiting for a human, the decisions, the plan's diagrams, the requirement-to-test trace, slices against the change map, and the review findings |
+| `./devgent view [--open\|--md\|--business]` | Writes one HTML page for the ticket and prints its path; `--open` opens it. `--business` writes the page for people without GitHub access. `--md` prints a markdown summary for the pull request. See [The ticket page](#the-ticket-page) |
 | `./devgent answer D-01 A [note]` | Writes the approver's answer on that decision's `- Answer:` line in `plan.md` |
 | `./devgent override <gate> <reason>` | Records a human override in `log.md`. `slice-size:S-03` or `slice-paths:S-03` covers one slice only |
 | `./devgent share [--since <date>]` | How much of the changed production and test code came from commits an agent wrote. See [Measuring the agent share](#measuring-the-agent-share) |
@@ -254,8 +255,44 @@ gh pr ready                              # driver: the approver reviews the diff
 - A T0 ticket carries only a short task note in `plan.md`. The driver approves it and normal PR review covers the diff.
 - Test code (`slice.test_paths`) sets no tier floor and does not count toward the slice cap, so adding tests to existing code is a T0 ticket whatever package it is in; deleting a test file (renaming or moving one counts) still takes the tier of its path ([use case 12](docs/examples.md#12-tests-for-existing-code-t0)).
 - Agents may run `status`, `check`, `tier`, `view`, `share`, `context` and `slice review`. Starting a slice is the driver's step. The hook blocks agents from `override`, `answer`, `slice accept`, `slice start --reopen`, `update`, `install` and `models`.
-- Markdown is the record; the page from `view` is generated from it, lives under `.git/devgent/view/` and is never committed. Agents draw Mermaid diagrams in `plan.md` only when a trigger in the template applies. The page loads Mermaid from a CDN to draw them and shows their source when offline.
 - A decision is a `### D-01: question` block in `plan.md` with lettered options, a recommendation and its rationale. CI needs at least two options, a recommendation and the answer.
+
+### The ticket page
+
+`./devgent view` writes one page so the people who approve and review a ticket can understand
+it without reading three markdown files. Every part is generated from `plan.md`, `log.md`,
+`review.md` and the branch's commits, so it cannot say something the record does not. Each part
+opens with a one-line count and answers one question:
+
+| Part | The question it answers | Read from |
+| --- | --- | --- |
+| Needs you | What is waiting for a human? | Unanswered decisions, objections without a disposition, blocking questions, slices awaiting review, findings marked `decide` |
+| Decisions | What must I decide, and what is recommended? | The decision list |
+| Assumptions | What does the plan take as true without proof? | The scout's "Assumed" and "Unknown" lists under `## Triage`, change-map rows marked tentative, open questions |
+| Behaviour | What will the service do, in examples? | `Today:` and `After:` from the problem statement; each requirement with the scenarios that cover it; a tile per class of scenario: has an example, ruled out with a reason, or not mentioned |
+| Coverage | Is each scenario tested, and at which level? | The test matrix: scenarios against Unit, Web slice, Integration and Contract, the named test in its cell, a filled dot once the test exists in the tree |
+| Flow | What is structurally different? | The plan's Mermaid diagrams |
+| Slices | What did each slice deliver and change? | Per slice: its scenarios, tests, commits, the files changed (tests first), the report, the findings on those files; then the change map with the slice that owns each file and the slice that changed it |
+| Drift | What moved from the plan? | Changed files the change map does not list, planned files never changed though their slice is accepted, commits naming no slice, what the plan's latest version added, changed or removed, overrides |
+| Review | What did the reviewer find? | Objections, each round's findings, the review brief |
+
+A T0 ticket shows only its task note.
+
+**Who gets what.** The driver, the approver and other developers open the page from the
+ticket's worktree. QE reads the pull request, where `./devgent view --md | gh pr edit
+--body-file -` puts the summary. A product owner or business analyst has no GitHub access:
+`./devgent view --business` writes the behaviour, the decisions and the open questions as one
+file with no script and nothing loaded from the network, stamped with the plan version and the
+commit. Attach it to the tracker ticket.
+
+**Feedback from outside GitHub** enters the record through a person, never through an agent
+reading the tracker. The approver's answer names its source (`./devgent answer D-01 A 'product
+owner, comment on ORD-142, 2026-11-24'`), an open question's `Answer source` cell links it, and
+a changed requirement or scenario is a plan revision that needs approval again.
+
+Markdown is the record. The pages live under `.git/devgent/view/`, are never committed, and are
+written again on every run. The page loads Mermaid from a CDN to draw the plan's diagrams and
+shows their source when offline; the business page has no diagrams.
 
 ### Measuring the agent share
 
@@ -430,7 +467,7 @@ investigation.
 | Tier floor from path rules; a tier is never lowered without a human override | `tier-floor`, per file written | `tier-floor`, on the final diff, including deleted files |
 | Writes stay inside the one active slice | `slice-paths` | `slice-paths`, per commit, from the `Slice:` trailer |
 | Slice size cap | | `slice-size`: net changed production lines per slice, across its commits |
-| Decisions carry options and a recommendation and are answered, objections dispositioned, plan complete, every requirement in a scenario, a test and a slice | | `structure` |
+| Decisions carry options and a recommendation and are answered, objections dispositioned, plan complete, every requirement in a scenario, a test and a slice, every scenario naming its class | | `structure` |
 | The diff was reviewed, the code has not changed since, and no finding is left standing (T1, T2) | | `review`: `review.md` names the reviewed commit and carries a review brief; in the latest round no blocker or major finding is unfixed and no `decide` finding undecided; no more than `review.max_fix_rounds` fix rounds. Checked once the PR is no longer a draft or the state is `IN_REVIEW`; skipped before that. |
 | Force push, push to the default branch, merge, approve, deploy, publish, production hosts (the committed ones count even if removed locally), credential files, opening onboarding | `dangerous-action` | Branch protection |
 | Role limits per agent | `role`, when the CLI reports the agent | |
@@ -458,6 +495,7 @@ Only a human sets an override. Each names one gate and a reason, and is reviewed
 - **Role and model.** The CLI reports the agent only for subagents and never the model, so role limits and the ticket workflow apply only then (or when `DEVGENT_ROLE` names a kit agent), and the audit log's `model` is empty unless `COPILOT_MODEL` is set.
 - **The main session is not gated by the workflow.** Copilot's default agent can edit source with no ticket or approved plan; the hook only stops its unsafe actions. Such a change still has to pass every CI gate to merge, so hand ticket work to the kit's agents.
 - **Per-agent models.** By GitHub's documentation Copilot CLI honours an agent file's `model:` for subagents too (display names such as `Claude Sonnet 4.5` are accepted), with three exceptions: a `--model` flag wins, a model your plan cannot use falls back to the session's, and when the session model is Auto every subagent inherits the session's model. Not tested by the kit.
+- **The ticket page.** Assumptions, Coverage, Slices and Drift report; no gate reads them. A test "exists" when a file named after its class mentions the method name, which a comment also satisfies. Drift compares the plan with its previous `plan_version` on the branch, not with the commit the approver approved, and never lists test files as unplanned. A slice's changed lines are added up per commit, so a fix round that rewrites a line counts it twice, unlike the `slice-size` gate. `structure` matches a scenario's class by keyword and cannot tell whether the class fits the scenario. Assumptions depends on the scout's report keeping its "Assumed" and "Unknown" headings. `--md` carries none of the newer parts.
 - **Agent share.** It counts lines in commits that carry the trailer. The trailer is an instruction to the agents, not a check: an agent that forgets it is undercounted, and a person can add it by hand. `--since` reads up to 500 pull requests merged into the default branch and says so when it stops there; a rebase merge that fast-forwards is undercounted. A renamed file counts as its full length twice.
 - **Ticket fetch.** `getJiraIssue` is the read tool of Atlassian's Rovo MCP server, and `atlassian/getJiraIssue` allows that one tool of a server configured under the name `atlassian`. Untested by the kit; with another server or name, keep `tracker.source: manual`.
 - **VS Code.** It reads `.github/hooks/*.json` in Copilot CLI's format. Use a trusted folder, leave `chat.useHooks` on, and set the chat's **Session Target** to **Copilot**: that session runs the same engine as the CLI, with the same tool names and input. The older Local target (to be removed in February 2027) sends other tool names, which the hook also knows (`replace_string_in_file`, `create_file`, `insert_edit_into_file`, `multi_replace_string_in_file`, `apply_patch`, `create_directory`, `run_in_terminal`, `create_and_run_task`), and never reports which agent is calling, so role limits and the ticket workflow do not apply there. Hooks are a preview feature. Untested by the kit.

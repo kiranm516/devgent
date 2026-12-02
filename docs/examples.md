@@ -99,7 +99,10 @@ plan_version: 1
 
 ## Problem and outcome
 
-Customers call support to cancel orders. They should cancel an unshipped order themselves.
+Today: customers call support to cancel an order; only an administrator can cancel one.
+
+After: a signed-in customer cancels their own order while it is placed or paid.
+
 Out of scope: refunds (handled by billing on the existing `OrderCancelled` event).
 
 ## Requirements
@@ -113,11 +116,15 @@ Out of scope: refunds (handled by billing on the existing `OrderCancelled` event
 `POST /orders/{id}/cancel`, authenticated customer, no body. Errors use the service's
 `application/problem+json` format (`GlobalExceptionHandler.java:31`).
 
-| ID | Scenario | Covers | Expected result |
-| --- | --- | --- | --- |
-| SC-01 | Owner cancels a `PAID` order | R-01 | 200, status `CANCELLED`, `OrderCancelled` published |
-| SC-02 | Owner cancels a `SHIPPED` order | R-02 | 409 `order-not-cancellable` |
-| SC-03 | Customer cancels someone else's order | R-03 | 404 `order-not-found` |
+| ID | Scenario | Class | Covers | Expected result |
+| --- | --- | --- | --- | --- |
+| SC-01 | Owner cancels a `PAID` order | Happy path | R-01 | 200, status `CANCELLED`, `OrderCancelled` published |
+| SC-02 | Owner cancels a `SHIPPED` order | Validation | R-02 | 409 `order-not-cancellable` |
+| SC-03 | Customer cancels someone else's order | Authorization | R-03 | 404 `order-not-found` |
+| SC-04 | Owner cancels an order that does not exist | Unknown resource | R-03 | 404 `order-not-found` |
+| SC-05 | Owner cancels an already cancelled order | Duplicate | R-01 | per D-01 |
+
+- Not applicable: downstream, the change adds no outbound call
 
 ## Design
 
@@ -140,16 +147,18 @@ calls the same method, which gains the status check.
 | SC-01 | Integration | OrderCancelIT.ownerCancelsPaidOrder |
 | SC-02 | Unit | OrderServiceTest.shippedOrderIsNotCancellable |
 | SC-03 | Web slice | OrderControllerTest.otherCustomersOrderIsNotFound |
+| SC-04 | Web slice | OrderControllerTest.unknownOrderIsNotFound |
+| SC-05 | Unit | OrderServiceTest.cancellingTwiceFollowsTheDecision |
 
 ## Slices
 
 ### S-01: status check in the service
-- Covers: R-01, R-02, SC-02
+- Covers: R-01, R-02, SC-02, SC-05
 - Paths: `src/main/java/com/acme/orders/OrderService.java`, `src/test/java/com/acme/orders/**`
 - Exit check: `./gradlew test --tests '*OrderServiceTest'` passes
 
 ### S-02: customer endpoint
-- Covers: R-01, R-03, SC-01, SC-03
+- Covers: R-01, R-03, SC-01, SC-03, SC-04
 - Paths: `src/main/java/com/acme/orders/OrderController.java`, `src/test/java/com/acme/orders/**`, `README.md`
 - Exit check: `./gradlew check` passes
 
@@ -227,14 +236,35 @@ to bottom:
   disposition, blocking questions, slices awaiting review, findings marked `decide`.
 - **Decisions** shows each one as a card: the options with their consequences, why it is yours,
   the recommendation and its rationale, and whether you can change your mind later.
-- **Trace** draws requirement → scenario → test. A red dashed box is a requirement nothing covers
-  or a scenario nothing tests.
-- **Slices** shows which slice may write each file in the change map.
+- **Assumptions** lists what the plan takes as true without proof: what the scout assumed or did
+  not know, change-map locations marked tentative, and open questions. Read it before you approve.
+- **Behaviour** shows each requirement as a rule with the scenarios that are its examples, after
+  the plan's Today and After side by side. An example with a dashed border waits on a decision.
+  Under it, a tile per class of scenario says whether the plan has an example, rules the class
+  out with a reason, or says nothing: a red dashed tile is the last.
+- **Coverage** shows each scenario against the test levels, with the named test in its cell. A
+  filled dot means the test already exists in the tree; a red dashed row is a scenario nothing
+  tests.
+- **Slices** has a card per slice, in reading order: the scenarios it delivers, their tests, its
+  commits, the files they changed with tests first, the implementer's report and the findings on
+  those files. Under the cards, the change map says which slice may write each file and which
+  slice has.
+- **Drift** lists what moved from the plan: a changed file the change map does not list, a
+  planned file no commit changed though its slice is accepted, a commit that names no slice, what
+  the plan's latest version added, changed or removed, and every override.
 
 Pick an option on each card, add a note if you want one on record, and press **Copy commands**:
 
 ```bash
 ./devgent answer D-01 A 'agreed with mobile on 2026-11-12'
+```
+
+The product owner and the business analyst cannot open the pull request. Send them the page made
+for them, and record what comes back yourself, with where it came from:
+
+```bash
+./devgent view --business       # one file: behaviour, decisions, open questions. Attach it to the ticket.
+./devgent answer D-01 A 'product owner, comment on ORD-142, 2026-11-24'
 ```
 
 Editing the `- Answer:` line by hand, or in GitHub's web editor, does the same thing. An answer
@@ -277,8 +307,8 @@ Rollback is safe up to and including the backfill. After V15 the fix is forward 
 
 GitHub renders the diagram in the PR, and `./devgent view` renders it next to the decisions. The
 other triggers are a flow across more than two components (sequence diagram) and a new or changed
-state transition (state diagram). The trace and the slice map are generated for you; nobody draws
-those by hand.
+state transition (state diagram). The behaviour and coverage views and the slice map are
+generated for you; nobody draws those by hand.
 
 ## 5. The plan turns out to be wrong
 
@@ -373,7 +403,7 @@ slice S-01    accepted
 slice S-02    awaiting-review
 
 S-02: customer endpoint
-  covers      R-01, R-03, SC-01, SC-03
+  covers      R-01, R-03, SC-01, SC-03, SC-04
   exit check  `./gradlew check` passes
   paths       src/main/java/com/acme/orders/OrderController.java, src/test/java/com/acme/orders/**, README.md
   report      POST /orders/{id}/cancel (R-01, R-03); OrderCancelIT and OrderControllerTest 6 passed; no deviation

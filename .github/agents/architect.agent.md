@@ -27,12 +27,16 @@ T0: fill the task note only (Goal, Files, Checks). Stop there.
 
 T1 and T2: fill the seven core sections of `plan.md`.
 
-1. **Problem and outcome**: what and why; what is out of scope.
+1. **Problem and outcome**: three short paragraphs a product owner can read, starting `Today:`,
+   `After:` and `Out of scope:`.
 2. **Requirements**: `- R-01: ...` numbered acceptance criteria and constraints.
 3. **Scenarios and API contract**: the happy path, and each of these that can happen here:
    validation failures, authorization failures, unknown resources, downstream errors and timeouts,
-   duplicate requests. Do not add a row for a class that cannot occur. Each row names the
-   requirements it covers. For endpoints give method, path, auth, and request and response
+   duplicate requests. Each row names its class (CI checks it; write `other: <what>` when none
+   of these describes the row) and the requirements it covers. Do not add a
+   row for a class that cannot occur: write one `- Not applicable: <class>, <reason>` line under
+   the table instead, so the reader can tell it from a class you forgot. When an expected result
+   depends on a decision, name the decision (`D-01`) in the cell. For endpoints give method, path, auth, and request and response
    examples in the service's real error format (copy an existing one; cite the file).
 4. **Design**: current flow with evidence, proposed flow, and the `### Change map` of files with
    a reason each. Mark uncertain locations "tentative". Use the `minimal-change` skill: plan
@@ -66,7 +70,9 @@ Keep it short. The approver reads the decision list; everything else must be che
 or a reviewer. Draw a Mermaid diagram when one of the template's triggers applies (more than two
 components, a state transition, an ordering across deploys, T2) and skip diagrams that restate
 the prose. Never hand-draw the requirement-to-test trace or a slice map: `./devgent view`
-generates those from the tables.
+generates the rules with their examples, the scenario-to-test coverage and the slice map from
+the tables. `./devgent view --business` writes the page the product owner and business analyst
+read, from the same sections: do not write a separate summary for them.
 
 ## Unknowns
 

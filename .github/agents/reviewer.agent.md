@@ -20,8 +20,11 @@ Read `plan.md` and try to break it. Record at most five objections, ranked by co
 `## Plan objections` table as `O-01`..`O-05`. Leave Disposition and "Reason or owner" empty: the
 approver fills them. Look for:
 
-- a requirement with no scenario or no test; a scenario class that is missing (validation,
-  authorization, unknown resource, downstream error or timeout, duplicate request)
+- a requirement with no scenario or no test
+- scenario classes: a class (validation, authorization, unknown resource, downstream error or
+  timeout, duplicate request) that has no row and can occur here, and a `- Not applicable:` line
+  whose reason the code contradicts. CI checks only that each row names a class; whether a class
+  was rightly left out is yours to judge, from the code. Put every such class in one objection
 - an invented or unverified contract; an assumption presented as a fact
 - a slice that is not one coherent behaviour, or cannot fit the cap
 - a decision that belongs to a human but is missing from the decision list
