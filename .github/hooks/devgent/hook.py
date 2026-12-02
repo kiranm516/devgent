@@ -71,8 +71,8 @@ ROLE_RULES = (
     # (role name, predicate(path, ticket_file, settings) -> allowed, description). A role matches
     # when the name stands alone in the agent's name: `reviewer` and `acme:reviewer` are the
     # reviewer, `security-reviewer` is a different agent and gets no rule from here.
+    # These are the kit's agents: only they are held to the ticket workflow (see check_write).
     ("scout", lambda p, f, s: False, "the scout writes nothing"),
-    ("explore", lambda p, f, s: False, "the scout writes nothing"),
     ("architect", lambda p, f, s: f is not None, "the architect writes only the ticket's artifact folder"),
     ("reviewer", lambda p, f, s: f == "review.md", "the reviewer writes only review.md"),
     ("implementer", lambda p, f, s: f not in ("plan.md", "review.md"),
@@ -89,6 +89,13 @@ RAW_LOGS = ("raw logs are not redacted: read them through `./devgent logs digest
 
 def _is_role(agent, name):
     return re.search(r"(?<![a-z0-9_-])%s(?![a-z0-9_-])" % re.escape(name), agent.lower()) is not None
+
+
+def kit_agent(role):
+    """True if `role` is one of the kit's agents. The CLI names the agent only for subagents, so
+    the main session (Copilot's default agent) and a repository's own agents are not kit agents:
+    they keep the safety checks but are not held to the ticket workflow."""
+    return bool(role) and any(_is_role(role, name) for name, _, _ in ROLE_RULES)
 
 
 class Deny(Exception):
@@ -248,6 +255,14 @@ def check_write(root, settings, rel, raw, role, approval=tk.plan_approval, waive
         return  # nobody's product: no ticket, no role rule
     owner = settings.ticket_of(rel)
     ticket_file = rel.rsplit("/", 1)[-1] if owner else None
+    if ticket_file == "log.md" and HUMAN_ONLY_LOG.search(raw or ""):
+        deny("override", (
+            "override and slice-accepted entries are written by a human (`./devgent override`, "
+            "`./devgent slice accept`). An agent edit to log.md may not contain the words "
+            "'override' or 'accepted': append your own line without quoting existing ones"
+        ))
+    if not kit_agent(role):
+        return  # the ticket workflow binds the kit's agents only; CI still gates the pull request
 
     for name, allowed, text in ROLE_RULES:
         if role and _is_role(role, name) and not allowed(rel, ticket_file, settings):
@@ -262,12 +277,6 @@ def check_write(root, settings, rel, raw, role, approval=tk.plan_approval, waive
             return
 
     if owner:
-        if ticket_file == "log.md" and HUMAN_ONLY_LOG.search(raw or ""):
-            deny("override", (
-                "override and slice-accepted entries are written by a human (`./devgent override`, "
-                "`./devgent slice accept`). An agent edit to log.md may not contain the words "
-                "'override' or 'accepted': append your own line without quoting existing ones"
-            ))
         return
 
     ticket = tk.resolve_ticket(root, settings)
@@ -384,6 +393,10 @@ def pre_tool_use(payload):
             for path in paths:
                 rel = _relative(root, cwd, path)
                 if rel is None:
+                    if _secret(path):
+                        raise Deny("dangerous-action", "blocked: %s looks like a credential file" % path)
+                    if not kit_agent(role):
+                        continue  # a report or scratch file outside the repository
                     tmp = os.path.realpath(tempfile.gettempdir())
                     if not os.path.realpath(os.path.join(cwd, path)).startswith(tmp + os.sep):
                         raise Deny("outside-repo", "writes outside the repository are not allowed: %s" % path)

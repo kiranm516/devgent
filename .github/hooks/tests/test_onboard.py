@@ -156,7 +156,8 @@ class OnboardTest(unittest.TestCase):
     def test_setup_files_need_onboarding_to_be_open(self):
         install.install(self.target, REPO)
         self.assertIn("onboarding is not open", self.pre(".github/copilot-instructions.md", "onboarder"))
-        self.assertIn("ticket", self.pre(".github/copilot-instructions.md"))
+        self.assertIn("ticket", self.pre(".github/copilot-instructions.md", "implementer"))
+        self.assertIsNone(self.pre(".github/copilot-instructions.md"))  # the main session is not held to it
         self.onboard()
         self.assertTrue(onboard.is_open(self.target))
         # the onboarder as a subagent, and the main session it hands back to (no agent name)
@@ -164,7 +165,7 @@ class OnboardTest(unittest.TestCase):
             self.assertIsNone(self.pre(".github/copilot-instructions.md", agent), agent)
         self.onboard("--done")
         self.assertFalse(onboard.is_open(self.target))
-        self.assertIn("ticket", self.pre(".github/copilot-instructions.md"))
+        self.assertIn("ticket", self.pre(".github/copilot-instructions.md", "implementer"))
 
     def test_hook_lets_the_onboarder_write_only_setup_files(self):
         install.install(self.target, REPO)
@@ -182,7 +183,7 @@ class OnboardTest(unittest.TestCase):
         # while open, other agents may write setup files, but their own rules still apply
         self.assertIsNone(self.pre(".github/devgent.yml", "implementer"))
         self.assertIn("role", self.pre(".github/devgent.yml", "reviewer") or "")
-        self.assertIn("ticket", self.pre("src/main/java/App.java") or "")
+        self.assertIn("ticket", self.pre("src/main/java/App.java", "implementer") or "")
 
     def test_agents_cannot_open_onboarding_or_drop_a_committed_production_host(self):
         install.install(self.target, REPO)

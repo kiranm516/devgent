@@ -453,7 +453,11 @@ class RepoTest(unittest.TestCase):
         return self.commit("ABC-1 plan")
 
     def pre(self, tool, args, approved=None, cwd=None, **extra):
-        """Run the preToolUse hook; returns the deny reason or None."""
+        """Run the preToolUse hook; returns the deny reason or None. The call comes from the
+        implementer unless `agentName` says otherwise; `agentName=None` is the CLI's main session."""
+        extra.setdefault("agentName", "implementer")
+        if extra["agentName"] is None:
+            del extra["agentName"]
         original = tk.approving_reviews
         tk.approving_reviews = lambda root: (approved, None) if approved is not None else (None, "no PR")
         hook.check_write.__defaults__ = (
@@ -474,7 +478,7 @@ class RepoTest(unittest.TestCase):
         self.git("checkout", "-q", "-b", "no-ticket")
         self.assertIn("[devgent:ticket]", self.pre("create", {"path": self.SRC}))
         # but starting a ticket's artifact folder is always allowed
-        self.assertIsNone(self.pre("create", {"path": "docs/agent-work/XYZ-9/plan.md"}))
+        self.assertIsNone(self.pre("create", {"path": "docs/agent-work/XYZ-9/plan.md"}, agentName="architect"))
 
     def test_source_edit_blocked_until_plan_is_approved(self):
         plan_commit = self.ticket(log="state: IMPLEMENTING\n- 2026-11-13 slice S-01 started\n")
@@ -559,7 +563,7 @@ class RepoTest(unittest.TestCase):
             self.assertIn("human-only log entry", self.pre("bash", {"command": command}))
         # a diff quoted in a document is not a write to the files it names
         note = {"path": "docs/agent-work/ABC-1/review.md", "content": "+++ b/src/main/java/app/Z.java\n+x"}
-        self.assertIsNone(self.pre("create", note))
+        self.assertIsNone(self.pre("create", note, agentName="reviewer"))
         self.assertIn("credential", self.pre("grep", {"pattern": "KEY", "path": ".env"}))
         self.assertIsNone(self.pre("view", {"path": ".env.example"}))
         self.assertIsNone(self.pre("grep", {"pattern": "id_rsa", "path": "src"}))
@@ -580,6 +584,32 @@ class RepoTest(unittest.TestCase):
         # the name must stand alone: a decorated name still matches, another agent's does not
         self.assertIn("role", self.pre("edit", {"path": "docs/agent-work/ABC-1/plan.md"}, agentName="acme:Reviewer"))
         self.assertIsNone(self.pre("edit", {"path": "docs/agent-work/ABC-1/plan.md"}, agentName="security-reviewer"))
+
+    def test_only_the_kit_agents_follow_the_ticket_workflow(self):
+        """The main session and a repository's own agents may explore and write reports; the
+        safety checks still apply to them."""
+        self.git("checkout", "-q", "-b", "no-ticket")
+        outside = os.path.join(os.path.expanduser("~"), "devgent-hook-test-report.html")
+        for agent in (None, "security-reviewer", "acme:helper"):
+            self.assertIsNone(self.pre("create", {"path": self.SRC}, agentName=agent), agent)
+            self.assertIsNone(self.pre("create", {"path": "analysis/report.html"}, agentName=agent), agent)
+            self.assertIsNone(self.pre("create", {"path": outside}, agentName=agent), agent)
+            self.assertIn("credential", self.pre("create", {"path": ".env"}, agentName=agent), agent)
+            self.assertIn("credential", self.pre("create", {"path": "~/.ssh/config"}, agentName=agent), agent)
+            self.assertIn("inside .git", self.pre("create", {"path": ".git/config"}, agentName=agent), agent)
+            self.assertIn("unknown-write", self.pre("edit", {"content": "x"}, agentName=agent), agent)
+            self.assertIn("dangerous-action", self.pre("bash", {"command": "gh pr merge 3"}, agentName=agent))
+            self.assertIn("dangerous-action", self.pre("bash", {"command": "./devgent override x y"}, agentName=agent))
+        self.ticket()
+        args = {"path": "docs/agent-work/ABC-1/log.md", "new_str": "- 2026-11-13 slice S-01 accepted"}
+        self.assertIn("written by a human", self.pre("edit", args, agentName=None))
+        # every kit agent is held to it, including one started at the top level with DEVGENT_ROLE
+        for agent in ("scout", "architect", "implementer", "reviewer", "investigator", "onboarder"):
+            self.assertIsNotNone(self.pre("create", {"path": self.SRC}, agentName=agent), agent)
+            self.assertIn("outside-repo", self.pre("create", {"path": outside}, agentName=agent), agent)
+        os.environ["DEVGENT_ROLE"] = "implementer"
+        self.addCleanup(os.environ.pop, "DEVGENT_ROLE", None)
+        self.assertIn("plan-approval", self.pre("create", {"path": self.SRC}, agentName=None))
 
     def test_audit_log_has_no_content(self):
         self.ticket()
@@ -1280,7 +1310,7 @@ class RepoTest(unittest.TestCase):
         self.addCleanup(setattr, tempfile, "tempdir", saved)
         self.assertIn("[devgent:outside-repo]", self.pre("create", {"path": os.path.join(wt7, self.SRC)}, cwd=wt8))
         self.assertIn("[devgent:outside-repo]", self.pre("create", {"path": os.path.join(self.root, self.SRC)}, cwd=wt8))
-        self.assertIsNone(self.pre("create", {"path": "docs/agent-work/XYZ-8/plan.md"}, cwd=wt8))
+        self.assertIsNone(self.pre("create", {"path": "docs/agent-work/XYZ-8/plan.md"}, cwd=wt8, agentName="architect"))
 
     def test_hook_judges_write_by_worktree_root(self):
         _, wt = self.start("XYZ-7")
@@ -1295,7 +1325,7 @@ class RepoTest(unittest.TestCase):
     # ---- other hosts, scratch ----------------------------------------------
 
     def test_hook_knows_the_ide_tool_names(self):
-        # no ticket on this branch: every source write is refused, whatever the tool is called
+        # no ticket on this branch: every source write by a kit agent is refused, whatever the tool is called
         for tool, args in (("replace_string_in_file", {"filePath": self.SRC, "oldString": "a", "newString": "b"}),
                            ("create_file", {"filePath": os.path.join(self.root, self.SRC), "content": "x"}),
                            ("insert_edit_into_file", {"filePath": self.SRC, "code": "x"}),
@@ -1318,27 +1348,27 @@ class RepoTest(unittest.TestCase):
         for tool in ("insert", "git_apply_patch", "edit_files"):
             self.assertIn("[devgent:ticket]", self.pre(tool, {"path": self.SRC}), tool)
         # some hosts hand apply_patch its patch as a bare string, not as JSON
-        bare = hook.pre_tool_use({"toolName": "apply_patch", "cwd": self.root,
+        bare = hook.pre_tool_use({"toolName": "apply_patch", "cwd": self.root, "agentName": "implementer",
                                   "toolArgs": "*** Begin Patch\n*** Add File: %s\n+x\n*** End Patch" % self.SRC})
         self.assertIn("[devgent:ticket]", bare["permissionDecisionReason"])
         # JetBrains sends "." as the working folder and no session id
         os.chdir(self.root)
         self.addCleanup(os.chdir, REPO)
-        dot = hook.pre_tool_use({"toolName": "create_file", "cwd": ".", "toolArgs": json.dumps({"filePath": self.SRC})})
+        dot = hook.pre_tool_use({"toolName": "create_file", "cwd": ".", "agentName": "implementer", "toolArgs": json.dumps({"filePath": self.SRC})})
         self.assertIn("[devgent:ticket]", dot["permissionDecisionReason"])
         self.assertIsNone(self.pre("run_in_terminal", {"command": "./gradlew test"}))
         self.assertIsNone(self.pre("read_file", {"filePath": self.SRC}))
         self.assertIn("credential", self.pre("read_file", {"filePath": ".env"}))
 
     def test_hook_answers_a_snake_case_host_in_its_own_form(self):
-        payload = {"hook_event_name": "PreToolUse", "tool_name": "create_file", "cwd": self.root,
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "create_file", "cwd": self.root, "agent_type": "implementer",
                    "tool_input": {"filePath": self.SRC, "content": "x"}}
         decision = hook.pre_tool_use(payload)
         self.assertEqual(decision["permissionDecision"], "deny")
         nested = decision["hookSpecificOutput"]
         self.assertEqual((nested["hookEventName"], nested["permissionDecision"]), ("PreToolUse", "deny"))
         self.assertIn("[devgent:ticket]", nested["permissionDecisionReason"])
-        camel = hook.pre_tool_use({"toolName": "create", "cwd": self.root, "toolArgs": json.dumps({"path": self.SRC})})
+        camel = hook.pre_tool_use({"toolName": "create", "cwd": self.root, "agentName": "implementer", "toolArgs": json.dumps({"path": self.SRC})})
         self.assertNotIn("hookSpecificOutput", camel)
 
     def test_scratch_folder_needs_no_ticket_and_stays_out_of_git(self):

@@ -5,6 +5,23 @@ What each version of the kit changes for a service repository. A release is a gi
 `.github/devgent.yml` needs a change: a key the file leaves out takes the kit's default, so an
 update never requires one unless this file says so.
 
+## Unreleased
+
+Settings: none required.
+
+### Gates
+
+- The local hook holds only the kit's six agents to the ticket workflow (`ticket`,
+  `plan-approval`, `tier-floor`, `slice-paths`, `role`, the onboarding window, no writes outside
+  the repository). Copilot's default agent and a repository's own agents can explore, analyse and
+  write reports or HTML pages without a ticket, anywhere, not only in the scratch folder. The
+  safety checks still apply to every agent: human-only commands, production hosts, credential
+  files (now also outside the repository), `.git`, raw logs and human-only `log.md` entries. CI
+  gates every pull request as before. A top-level kit agent is recognised through `DEVGENT_ROLE`.
+- Checking an IDE now uses a credential-file write (`.env.devgent-check`), since a no-ticket edit
+  by the default agent is no longer refused.
+- The hook no longer treats an agent named `explore` (Copilot's built-in explorer) as the scout.
+
 ## v0.1.0 (2026-12-01)
 
 The first tagged release. Pin it with `./devgent update --ref v0.1.0`.

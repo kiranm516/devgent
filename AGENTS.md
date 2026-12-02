@@ -6,6 +6,12 @@ Every ticket follows one path: triage, plan, human-answered decisions, small sli
 review, human-approved diff. Hooks, CI and branch protection enforce it. If a gate refuses you,
 stop and report it; never look for a way around it.
 
+The ticket path binds the kit's agents (scout, architect, implementer, reviewer, investigator,
+onboarder) and any change meant for a pull request. Other work needs no ticket: answering a
+question, analysing the code, writing a report or an HTML page, trying something out you will not
+commit (put files nobody will commit in the scratch folder). The safety rules below (no approving, merging, force-pushing, deploying, override entries
+or credentials) apply to every agent.
+
 ## Before doing anything
 
 1. If you can run commands, run `./devgent status`. If you cannot, read line 1 of the ticket's
