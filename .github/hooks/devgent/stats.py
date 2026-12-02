@@ -15,17 +15,20 @@ ENTRY = re.compile(r"^- (\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})Z?)? (.*)$")
 MARKS = (
     ("started", r"ticket started\b", "first"),
     ("sent", r"ticket sent\b", "first"),
+    ("plan approved", r"plan approved\b", "last"),
     ("first slice", r"slice S-\d+ started\b", "first"),
     ("in review", r"state \w+ -> IN_REVIEW\b", "last"),
     ("ready", r"ticket ready\b", "last"),
     ("approved", r"state \w+ -> APPROVED\b", "last"),
 )
-LABELS = {"started": "started", "sent": "plan sent", "first slice": "first slice started",
+LABELS = {"started": "started", "sent": "plan sent", "plan approved": "plan approved",
+          "first slice": "first slice started",
           "in review": "in review", "ready": "ready for diff review", "approved": "diff approved"}
 # phase -> (from milestone, to milestone)
 PHASES = (
     ("planning", "started", "sent"),
-    ("plan approval", "sent", "first slice"),
+    ("plan approval", "sent", "plan approved"),
+    ("start wait", "plan approved", "first slice"),
     ("implementing", "first slice", "in review"),
     ("review", "in review", "ready"),
     ("diff approval", "ready", "approved"),
@@ -57,6 +60,7 @@ class TicketStats:
         self.slices = len(plan.slices) if plan else 0
         self.accepted = sum(1 for s in log.slice_status.values() if s == "accepted")
         self.overrides = len(log.overrides)
+        self.driver = ""
         self.now = now or datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None, second=0, microsecond=0)
         rows = entries(ticket.read("log.md"))
         self.marks = {}  # milestone -> (when, has_time)
@@ -64,6 +68,10 @@ class TicketStats:
             hits = [(when, timed) for when, timed, rest in rows if re.match(pattern, rest)]
             if hits:
                 self.marks[name] = hits[0] if which == "first" else hits[-1]
+        for _, _, rest in rows:
+            who = re.match(r"ticket started\b.*\bby (.+)$", rest)
+            if who:
+                self.driver = who.group(1).strip()
         if "started" not in self.marks and rows:  # a ticket from before the start entry existed
             self.marks["started"] = rows[0][:2]
         self.fix_rounds = sum(1 for _, _, rest in rows if re.match(r"slice S-\d+ started: reopened\b", rest))
@@ -85,6 +93,8 @@ class TicketStats:
         """(duration, exact, finished) for a phase, or None when it has not begun. A phase whose
         end is not marked yet runs until now, if it is the ticket's current one."""
         start, end = next((a, b) for n, a, b in PHASES if n == name)
+        if name == "plan approval" and "plan approved" not in self.marks and "first slice" in self.marks:
+            end = "first slice"  # no approval time on record: until the work began
         if start not in self.marks:
             return None
         begun, exact = self.marks[start]
@@ -126,12 +136,16 @@ def _cell(value):
 
 
 def one(stats):
-    out = ["%s  %s  %s   %d of %d slices accepted" % (stats.id, stats.tier, stats.state, stats.accepted, stats.slices)
-           if stats.slices else "%s  %s  %s" % (stats.id, stats.tier, stats.state), ""]
+    head = "%s  %s  %s" % (stats.id, stats.tier, stats.state)
+    if stats.slices:
+        head += "   %d of %d slices accepted" % (stats.accepted, stats.slices)
+    out = [head + ("   driver: %s" % stats.driver if stats.driver else ""), ""]
     ends = {end: name for name, _, end in PHASES}
     for name, _, _ in MARKS:
         if stats.tier == "T0" and name not in ("started", "sent"):
             continue
+        if name == "plan approved" and name not in stats.marks:
+            continue  # only GitHub knows it, and it was not asked: see `plan approval` below
         label = "pull request opened" if (stats.tier == "T0" and name == "sent") else LABELS[name]
         mark = stats.marks.get(name)
         when = mark[0].strftime("%Y-%m-%d %H:%M" if mark[1] else "%Y-%m-%d") if mark else "-"
@@ -169,11 +183,11 @@ def _median(values):
 def table(all_stats):
     names = [n for n, _, _ in PHASES]
     head = "%-14s %-4s %-13s %9s " % ("ticket", "tier", "state", "to PR") + " ".join("%13s" % n for n in names)
-    out = [head + "  slices fix ovr"]
+    out = [head + "  slices fix ovr  driver"]
     for s in all_stats:
-        out.append("%-14s %-4s %-13s %9s " % (s.id, s.tier, s.state, _cell(s.total()))
-                   + " ".join("%13s" % _cell(s.phase(n)) for n in names)
-                   + "  %2d/%-2d %4d %3d" % (s.accepted, s.slices, s.fix_rounds, s.overrides))
+        out.append(("%-14s %-4s %-13s %9s " % (s.id, s.tier, s.state, _cell(s.total()))
+                    + " ".join("%13s" % _cell(s.phase(n)) for n in names)
+                    + "  %2d/%-2d %4d %3d  %s" % (s.accepted, s.slices, s.fix_rounds, s.overrides, s.driver)).rstrip())
     done = lambda values: [v[0] for v in values if v and v[2]]
     medians = [_median(done([s.total() for s in all_stats]))] + [
         _median(done([s.phase(n) for s in all_stats])) for n in names]
@@ -182,6 +196,25 @@ def table(all_stats):
                    + " ".join("%13s" % (span(m) if m else "-") for m in medians[1:]))
     out += ["", "`to PR`: from the ticket's start to its pull request being ready for the diff review. "
                 "`~`: from a date with no time. `+`: still running. Times are UTC, from each log.md."]
+    return "\n".join(out)
+
+
+def csv_text(all_stats):
+    """One row per ticket for a spreadsheet: durations in minutes, empty where a phase is not
+    finished or has no time on record."""
+    names = [n for n, _, _ in PHASES]
+    minutes = lambda value: str(int(value[0].total_seconds() // 60)) if value and value[2] else ""
+    cell = lambda text: '"%s"' % str(text).replace('"', '""')
+    out = [",".join(["ticket", "tier", "state", "driver", "started", "to_pr_min"]
+                    + [n.replace(" ", "_") + "_min" for n in names]
+                    + ["slice_read_wait_min", "slices", "slices_accepted", "fix_rounds", "overrides",
+                       "plan_mismatches"])]
+    for s in all_stats:
+        started = s.marks["started"][0].strftime("%Y-%m-%dT%H:%MZ") if "started" in s.marks else ""
+        out.append(",".join([cell(s.id), s.tier, s.state, cell(s.driver), started, minutes(s.total())]
+                            + [minutes(s.phase(n)) for n in names]
+                            + [str(int(s.reading.total_seconds() // 60)) if s.reads else "", str(s.slices),
+                               str(s.accepted), str(s.fix_rounds), str(s.overrides), str(s.mismatches)]))
     return "\n".join(out)
 
 
@@ -199,9 +232,9 @@ def collect(root, settings, since=None):
     return sorted(out, key=lambda s: (s.marks.get("started", (datetime.datetime.max,))[0], s.id))
 
 
-def run(root, everything=False, since=None):
+def run(root, everything=False, since=None, as_csv=False):
     settings = config.load_settings(root)
-    ticket = None if (everything or since) else tk.resolve_ticket(root, settings)
+    ticket = None if (everything or since or as_csv) else tk.resolve_ticket(root, settings)
     if ticket is not None:
         print(one(TicketStats(ticket)))
         return 0
@@ -210,5 +243,5 @@ def run(root, everything=False, since=None):
         print("no tickets%s: `./devgent start <ticket-id> --paths <files>` starts one"
               % (" started since %s" % since if since else " in this repository yet"))
         return 1
-    print(table(rows))
+    print(csv_text(rows) if as_csv else table(rows))
     return 0

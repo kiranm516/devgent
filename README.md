@@ -272,12 +272,12 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 | `./devgent next` | Runs the driver's mechanical step that is due: `submit` while the plan waits for approval, starting the next slice once it is approved, `ready` once the review leaves nothing open. When the next step is an agent's or a person's it changes nothing and says whose it is, with the prompt for the agent |
 | `./devgent` | Where you are, then every command grouped by task. `./devgent help <command>` shows one command's options and examples |
 | `./devgent tickets` | Every ticket checked out in a worktree: tier, state, progress, folder. `-t <ticket-id>` on any ticket command acts on one of them from any folder |
-| `./devgent stats [--all] [--since <date>]` | How long the ticket took, phase by phase, from the times in `log.md`. See [Ticket stats](#ticket-stats) |
+| `./devgent stats [--all] [--since <date>] [--csv]` | How long the ticket took, phase by phase, from the times in `log.md`. See [Ticket stats](#ticket-stats) |
 | `./devgent go [<ticket-id>] [--print]` | Carries the ticket forward until a person is needed: runs each step `next` would, starts the agent whose turn it is with `launch.command`, and asks before accepting each slice. With a ticket id that has no folder yet it starts the scout on triage. `--print` shows the agent command and runs nothing |
 | `./devgent start <id> [--paths <files>] [--tier T0\|T1\|T2]` | Creates a git worktree for the ticket next to the main checkout, on a branch named after the ticket, with the ticket folder from the templates. With the scout's report saved (`<scratch>/triage-<id>.md`) it needs no option: the tier is the higher of the scout's proposal and the path floor for the files it lists, and the report goes under `## Triage` in the plan. Without a report, the tier is the path floor for `--paths`, or `--tier` when that is higher. Joining a ticket that exists needs none of these. `--path <dir>` puts the worktree elsewhere; `--here` switches the current checkout to the new branch instead |
 | `./devgent submit` | Commits what changed in the ticket folder (nothing else), runs the gates and shows them, then asks before it pushes the branch and opens the pull request (a draft for T1 and T2, with your `pr.labels`) or, if there is one, rewrites its description from the ticket. Failing gates do not stop it: before approval the answers are expected to be open |
 | `./devgent approve` | The approver's step: asks for an answer to each open decision and a disposition for each objection, commits them, then asks before it pushes and submits an approving review. Stops without approving while any is left open. GitHub does not let the PR's author approve it |
-| `./devgent ready` | Commits the ticket folder, runs the gates as CI does for a PR that is ready, and refuses while one fails. Then asks before it pushes, rewrites the PR description and marks the PR ready for review |
+| `./devgent ready` | Commits the ticket folder, runs the gates as CI does for a PR that is ready and shows them, then asks before it pushes, rewrites the PR description and marks the PR ready for review. Failing gates do not stop it: the question says they fail, and CI will fail the PR the same way |
 | `./devgent tier [--paths <files>]` | Tier floor the path rules set for the files changed on this branch, or for the files named (triage, before anything changed) |
 | `./devgent slice start\|review\|accept S-01` | Moves a slice forward. Refuses a second slice while one is in progress or awaiting review. `review -m "<report>"` records the implementer's one-line report and first runs the slice's gates; `start --reopen "<findings>"` reopens an accepted slice for a fix round. |
 | `./devgent state <STATE> [reason]` | Sets the state on line 1 of `log.md` and logs the change. `BLOCKED` and `ABANDONED` need a reason. |
@@ -364,11 +364,12 @@ the hook refuses the scout any write outside the scratch folder.
 ### Ticket stats
 
 ```
-ORD-142  T1  IN_REVIEW   2 of 2 slices accepted
+ORD-142  T1  IN_REVIEW   2 of 2 slices accepted   driver: Ana
 
   started                2026-12-01 09:00
   plan sent              2026-12-01 11:30   planning       2h 30m
-  first slice started    2026-12-02 09:00   plan approval  21h 30m
+  plan approved          2026-12-01 16:10   plan approval  4h 40m
+  first slice started    2026-12-02 09:00   start wait     16h 50m
   in review              2026-12-02 12:20   implementing   3h 20m
   ready for diff review  2026-12-02 13:05   review         45m
   diff approved          -
@@ -381,20 +382,26 @@ ORD-142  T1  IN_REVIEW   2 of 2 slices accepted
 
 `./devgent stats` reads the ticket's `log.md`: the commands that move a ticket write their entry
 with the time (UTC). `--all` prints one row per ticket, for every ticket folder in the checkout
-(merged tickets included) and every ticket in another worktree, with a median of the finished
-phases; `--since 2026-12-01` keeps the tickets started on or after that date.
+(merged tickets included) and every ticket in another worktree, with the driver and a median of
+the finished phases; `--since 2026-12-01` keeps the tickets started on or after that date, and
+`--csv` prints the same rows for a spreadsheet, durations in minutes.
 
 - **Ticket to pull request** runs from `./devgent start` to `./devgent ready` (for T0, to
   `./devgent submit`). It is the turnaround the workflow can shorten; the diff approval after it
   is shown separately.
-- **Plan approval** runs from `submit` to the first slice starting, so it includes the time the
-  driver took to come back after the approval.
+- **Plan approval** runs from the pull request being opened to the approving review, and **start
+  wait** from the approval to the first slice starting. Both times come from GitHub: when the
+  first slice starts, the CLI asks it when the pull request was opened and approved and writes
+  them into `log.md`, so they are right whether the plan was approved with `./devgent approve` or
+  in the GitHub UI, and for a pull request opened by hand. If GitHub cannot be asked then, plan
+  approval runs to the first slice starting and start wait shows `-`.
+- **Driver** is the git user who ran `./devgent start`.
 - **Slices waited for you** adds up, per slice, the time between the implementer handing it over
   and the driver accepting it.
 - `~` marks a time worked out from an entry with a date and no time (written by hand, or by a
   kit from before December 2026), counted from 00:00 that day. `+` marks a phase still running.
-- A milestone shows `-` when its command was not used: a pull request opened with `gh pr create`
-  or marked ready in the GitHub UI leaves no entry, and the phases on either side are not timed.
+- A milestone shows `-` when nothing recorded it: a pull request marked ready in the GitHub UI and
+  not with `./devgent ready` leaves no entry, so review and diff approval are not timed for it.
 
 ### Measuring the agent share
 

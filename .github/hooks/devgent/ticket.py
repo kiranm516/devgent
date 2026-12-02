@@ -299,13 +299,15 @@ class Ticket:
     def log(self, rev=None):
         return Log(self.read("log.md", rev) or "")
 
-    def append_log(self, entry):
+    def append_log(self, entry, when=None):
+        """Append one entry, stamped now, or with `when` (`2026-12-02T14:05Z`) for something
+        that happened elsewhere at a known time."""
         path = os.path.join(self.root, self.rel("log.md"))
         existing = self.read("log.md") or ""
         with open(path, "a", encoding="utf-8") as fh:
             if existing and not existing.endswith("\n"):
                 fh.write("\n")  # never glue an entry onto an unterminated line
-            fh.write("- %s %s\n" % (time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()), entry))
+            fh.write("- %s %s\n" % (when or time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()), entry))
 
     def highest_declared_tier(self, revs):
         """Highest tier plan.md declared in any of `revs` (commits)."""

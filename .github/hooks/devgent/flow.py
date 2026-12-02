@@ -105,7 +105,8 @@ def _paste_triage(root, ticket, text):
 def _scaffold(where, settings, ticket_id, tier, report):
     ci.new_ticket(where, ticket_id, tier)
     ticket = tk.Ticket(where, settings, ticket_id)
-    ticket.append_log("ticket started, tier %s" % tier)
+    who = tk.git(where, "config", "user.name", check=False) or os.environ.get("USER", "unknown")
+    ticket.append_log("ticket started, tier %s, by %s" % (tier, who))
     if report and _paste_triage(where, ticket, report[1]):
         print("put the scout's report (%s) under `## Triage` in %s" % (report[0], ticket.rel("plan.md")))
 
@@ -176,6 +177,39 @@ def start(root, ticket_id, tier=None, here=False, path=None, paths=None):
     return dest
 
 
+def _pull_request_times(root):
+    """(when the branch's pull request was opened, [(when, who) of its approving reviews]) as
+    GitHub has them, or None when it cannot be asked."""
+    if not tk.git(root, "remote", check=False):
+        return None
+    out, err = tk._gh(root, "pr", "view", "--json", "createdAt,reviews")
+    if err:
+        return None
+    try:
+        data = json.loads(out)
+        stamp = lambda text: text[:16] + "Z"
+        return stamp(data["createdAt"]), [
+            (stamp(r["submittedAt"]), (r.get("author") or {}).get("login") or "unknown")
+            for r in data.get("reviews") or [] if r.get("state") == "APPROVED" and r.get("submittedAt")]
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def _github_marks(root, ticket):
+    """Before the first slice starts, write down when the plan was sent and approved, with the
+    times GitHub recorded, so `./devgent stats` can time the approval however it was given:
+    through `./devgent approve` or in the GitHub UI, on a pull request opened by any means."""
+    times = _pull_request_times(root)
+    if not times:
+        return
+    text = ticket.read("log.md") or ""
+    if not re.search(r"(?m)^- \S+ ticket sent\b", text):
+        ticket.append_log("ticket sent: pull request opened (time from GitHub)", when=times[0])
+    if times[1] and not re.search(r"(?m)^- \S+ plan approved\b", text):
+        when, who = max(times[1])
+        ticket.append_log("plan approved by %s (time from GitHub)" % who, when=when)
+
+
 def _one_line(text):
     return " ".join((text or "").split())
 
@@ -227,6 +261,8 @@ def slice_step(root, action, slice_id, message=None, reopen=None):
         elif reopen:
             raise FlowError("%s is not accepted (status: %s); --reopen is for a fix round on an accepted slice"
                             % (slice_id, current or "not started"))
+        if not log.slice_status:  # the first slice: the plan was sent and approved before this
+            _github_marks(root, ticket)
         ticket.append_log(entry)
         if log.state in ("TRIAGED", "PLANNING", "PLAN_APPROVED", "IN_REVIEW", None):
             _set_state(ticket, "IMPLEMENTING", "")
@@ -372,7 +408,12 @@ def next_action(root, settings, ticket, plan, log, approval):
                              "GitHub. Detail: %s" % approval[1])
     active, waiting = log.active_slices(), log.awaiting_review()
     if active:
-        return ("agent", "implementer", "Build slice %s of ticket %s." % (active[0], ticket.id)), (
+        task = "Build slice %s of ticket %s." % (active[0], ticket.id)
+        reopened = re.findall(r"(?m)^- \S+ slice %s started: reopened for (.+)$" % active[0],
+                              ticket.read("log.md") or "")
+        if reopened:  # only an accepted slice is reopened, so this is a fix round
+            task = "Fix %s in slice %s of ticket %s." % (reopened[-1], active[0], ticket.id)
+        return ("agent", "implementer", task), (
                       "the implementer is on %s (\"Use the implementer agent to build %s\"). When its commit "
                       "is in: `./devgent slice review %s`" % (active[0], active[0], active[0]))
     if waiting:
@@ -607,13 +648,15 @@ def ready(root):
     if pr is None:
         raise FlowError("this branch has no pull request yet: `./devgent submit` opens it")
     _commit_record(root, ticket, plan)
-    if _gates(root, ready=True).failed:
-        raise FlowError("the gates fail, so the pull request stays as it is: fix what they name and run "
-                        "`./devgent ready` again")
+    failing = _gates(root, ready=True).failed
+    if failing:
+        print("\nnote: gates fail above, and CI will fail the pull request the same way until they are "
+              "fixed or a person overrides them (`./devgent override <gate> <reason>`).")
     operations = ["push branch %s to origin" % branch,
                   "rewrite the description of pull request #%s from the ticket" % pr["number"]]
     if pr.get("isDraft"):
-        operations.append("mark pull request #%s ready for review" % pr["number"])
+        operations.append("mark pull request #%s ready for review%s"
+                          % (pr["number"], ", with gates failing" if failing else ""))
     _confirm(operations)
     _run(root, ["git", "push", "-u", "origin", branch])
     _run(root, ["gh", "pr", "edit", "--body-file", "-"], stdin=view.markdown(settings, ticket))

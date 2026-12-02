@@ -7,7 +7,8 @@ in another worktree without leaving this folder.
 Every day
   status                         where the ticket stands and what to do next
   tickets                        every ticket checked out in a worktree: state, progress, folder
-  stats [--all] [--since DATE]   how long the ticket took, phase by phase; --all: every ticket
+  stats [--all] [--since DATE] [--csv]
+                                 how long the ticket took, phase by phase; --all: every ticket
   go [<ticket-id>] [--print]     carry the ticket forward until a person is needed: run each step
                                  that is due and start the agent whose turn it is, in its own session
   next                           run the step that is due (submit, start the next slice, ready),
@@ -92,7 +93,7 @@ COMMANDS = (
     ("See where things stand", (
         ("status", "this ticket: state, tier, approval, slices, and the next step", ["status", "status -t ABC-123"]),
         ("tickets", "every ticket checked out in a worktree, and how to resume it", ["tickets"]),
-        ("stats", "how long the ticket took, phase by phase", ["stats", "stats --all", "stats --since 2026-12-01"]),
+        ("stats", "how long the ticket took, phase by phase", ["stats", "stats --all", "stats --since 2026-12-01", "stats --csv > tickets.csv"]),
         ("view", "the ticket as one page: decisions, behaviour, coverage, slices, review",
          ["view --open", "view --business", "view --md"]),
         ("check", "run the pull request gates locally, on what is committed", ["check", "check --ready"]),
@@ -138,6 +139,7 @@ def _parser():
     p = sub.add_parser("stats")
     p.add_argument("--all", action="store_true", help="every ticket in this checkout and in the other worktrees")
     p.add_argument("--since", metavar="DATE", help="every ticket started on or after YYYY-MM-DD")
+    p.add_argument("--csv", action="store_true", help="every ticket as CSV, durations in minutes")
     p = sub.add_parser("go")
     p.add_argument("triage", nargs="?", metavar="TICKET", help="a ticket that has no folder yet: start its triage")
     p.add_argument("--print", dest="show_only", action="store_true",
@@ -408,7 +410,7 @@ def main(argv=None):
     if args.cmd == "stats":
         if args.since and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.since):
             raise SystemExit("--since takes a date as YYYY-MM-DD")
-        return stats.run(root, everything=args.all, since=args.since)
+        return stats.run(root, everything=args.all, since=args.since, as_csv=args.csv)
     if args.cmd == "version":
         manifest = install.read_manifest(root)
         print("devgent %s (from %s)" % (manifest["version"], manifest["source"]) if manifest

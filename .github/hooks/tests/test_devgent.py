@@ -996,6 +996,7 @@ class RepoTest(unittest.TestCase):
     # ---- one command per handoff: next, submit, approve, ready ---------------
 
     PR = {"number": 7, "url": "https://example.test/pull/7", "isDraft": True}
+    github_times = None  # what GitHub says about the pull request: (opened, [(approved, by)])
 
     def origin(self):
         remote = tempfile.mkdtemp()
@@ -1017,6 +1018,7 @@ class RepoTest(unittest.TestCase):
 
         stand_ins = ((flow, "_run", run), (flow, "_ask", lambda prompt: replies.pop(0) if replies else ""),
                      (flow, "_pull_request", lambda root: pr),
+                     (flow, "_pull_request_times", lambda root: self.github_times),
                      (tk, "plan_approval", lambda root, ticket, **kw: (approved, "test")))
         saved = [(module, name, getattr(module, name)) for module, name, _ in stand_ins]
         for module, name, value in stand_ins:
@@ -1126,10 +1128,12 @@ class RepoTest(unittest.TestCase):
         self.write("docs/agent-work/ABC-1/log.md", "state: IN_REVIEW\n- 2026-12-01 slice S-01 accepted\n"
                                                    "- 2026-12-01 slice S-02 accepted\n")
         self.assertIn("no pull request yet", self.conduct(flow.ready)[0])
-        error, sent, text = self.conduct(flow.ready, ["y"], pr=self.PR)
-        self.assertIn("the gates fail", error)
-        self.assertEqual(sent, [])
+        # failing gates are shown and named in the question, and a no sends nothing
+        error, sent, text = self.conduct(flow.ready, ["n"], pr=self.PR)
+        self.assertEqual((error, sent), ("stopped: nothing was sent", []))
         self.assertIn("no diff review", text)
+        self.assertIn("CI will fail the pull request the same way", text)
+        self.assertIn("ready for review, with gates failing", text)
         self.reviewed(code[:10])
         self.assertIn("./devgent ready", self.next(approved=True))
         code, sent, text = self.conduct(flow.ready, ["y"], pr=self.PR)
@@ -1304,6 +1308,37 @@ class RepoTest(unittest.TestCase):
         self.assertIn("to PR", text)
         self.assertEqual(self.run_cli("stats", "--since", "2027-01-01")[0], 1)
 
+    def test_first_slice_records_when_github_saw_the_plan_sent_and_approved(self):
+        import datetime
+        self.ticket(log="state: PLAN_APPROVED\n\n## Entries\n- 2026-12-01T09:00Z ticket started, tier T1, by Ana\n")
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        # the pull request was opened by hand and approved in the GitHub UI
+        self.github_times = ("2026-12-01T11:30Z", [("2026-12-01T12:00Z", "bo"), ("2026-12-01T15:30Z", "cy")])
+        self.conduct(flow.advance, approved=True)
+        log = ticket.read("log.md")
+        self.assertIn("- 2026-12-01T11:30Z ticket sent: pull request opened (time from GitHub)\n"
+                      "- 2026-12-01T15:30Z plan approved by cy (time from GitHub)\n", log)
+        self.assertRegex(log, r"plan approved by cy \(time from GitHub\)\n- \S+ slice S-01 started\n")
+        s = stats.TicketStats(ticket, now=datetime.datetime(2026, 12, 1, 18, 0))
+        hours = lambda value: value[0].total_seconds() / 3600
+        self.assertEqual((hours(s.phase("planning")), hours(s.phase("plan approval"))), (2.5, 4.0))
+        self.assertTrue(s.phase("start wait")[2])
+        self.assertEqual(s.driver, "Ana")
+        self.assertIn("plan approved          2026-12-01 15:30   plan approval  4h 00m", stats.one(s))
+        self.assertIn("driver: Ana", stats.one(s))
+        # the second slice asks nothing and adds nothing
+        flow.slice_step(self.root, "review", "S-01")
+        flow.slice_step(self.root, "accept", "S-01")
+        self.github_times = ("2027-01-01T00:00Z", [])
+        self.conduct(flow.advance, approved=True)
+        self.assertEqual(ticket.read("log.md").count("ticket sent"), 1)
+        code, text = self.run_cli("stats", "--csv")
+        header, row = text.strip().split("\n")
+        self.assertEqual(header.split(",")[:8], ["ticket", "tier", "state", "driver", "started", "to_pr_min",
+                                                 "planning_min", "plan_approval_min"])
+        self.assertEqual(row.split(",")[:8], ['"ABC-1"', "T1", "IMPLEMENTING", '"Ana"', "2026-12-01T09:00Z", "",
+                                              "150", "240"])
+
     def test_home_help_and_unknown_commands(self):
         self.ticket(log=self.STATS_LOG)
         code, text = self.run_cli()
@@ -1328,7 +1363,7 @@ class RepoTest(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             flow.start(self.root, "XYZ-7", "T1")
         wt = os.path.join(self.worktrees, "XYZ-7")
-        self.assertRegex(tk.Ticket(wt, self.settings, "XYZ-7").read("log.md"), r"Z ticket started, tier T1\n$")
+        self.assertRegex(tk.Ticket(wt, self.settings, "XYZ-7").read("log.md"), r"Z ticket started, tier T1, by Test Driver\n$")
         code, text = self.run_cli("tickets")
         self.assertEqual(code, 0)
         self.assertIn("XYZ-7", text)
@@ -1380,6 +1415,8 @@ class RepoTest(unittest.TestCase):
         flow.slice_step(self.root, "start", "S-01", reopen="F-01,\n  F-02")
         self.assertEqual((ticket.log().state, ticket.log().active_slices()), ("IMPLEMENTING", ["S-01"]))
         self.assertIn("slice S-01 started: reopened for F-01, F-02\n", ticket.read("log.md"))
+        action, _ = flow.next_action(self.root, self.settings, ticket, ticket.plan(), ticket.log(), (True, "ok"))
+        self.assertEqual(action, ("agent", "implementer", "Fix F-01, F-02 in slice S-01 of ticket ABC-1."))
         self.assertIsNone(self.pre("edit", {"path": self.SRC}, approved=[plan_commit]))
         with self.assertRaises(flow.FlowError):  # --reopen is only for an accepted slice
             flow.slice_step(self.root, "start", "S-01", reopen="F-03")

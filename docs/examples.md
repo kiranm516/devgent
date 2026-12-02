@@ -3,6 +3,7 @@
 Worked use cases for the workflow in the [README](../README.md). Each one says who does what and
 which command moves the ticket on. The service, ticket ids and class names are made up.
 
+- [The short version](#the-short-version)
 - [The people and the agents](#the-people-and-the-agents)
 - [1. A small fix (T0)](#1-a-small-fix-t0)
 - [2. A feature, start to merge (T1)](#2-a-feature-start-to-merge-t1)
@@ -18,21 +19,47 @@ which command moves the ticket on. The service, ticket ids and class names are m
 - [12. Tests for existing code (T0)](#12-tests-for-existing-code-t0)
 - [When a gate says no](#when-a-gate-says-no)
 
+## The short version
+
+A ticket is one command, run again after each stop:
+
+```bash
+./devgent go ORD-142     # triage, then "Start ORD-142 from it?" -> plan, plan challenge, draft PR
+./devgent approve        # the approver: answers and dispositions, then approves
+./devgent go             # each slice: the implementer builds it, you read it, "Accept S-01 and go on?"
+                         #   then the diff review, then "mark the pull request ready?"
+```
+
+`go` runs the steps that are mechanical, starts the agent whose turn it is, and stops where a
+person decides: starting the ticket, the plan's approval, each slice, and anything sent to GitHub.
+When you are lost:
+
+```bash
+./devgent                # where you are, and every command by task
+./devgent status         # this ticket: state, slices, the next step
+./devgent tickets        # every ticket checked out, and its folder; add -t ORD-142 to any command
+./devgent stats          # how long each phase took
+./devgent help submit    # one command, with examples
+```
+
+The use cases below show the same flow step by step, with the single commands `go` runs for you.
+Each of them still works on its own.
+
 ## The people and the agents
 
 | Role | Who | Does |
 | --- | --- | --- |
-| Driver | the developer running Copilot CLI | Starts the ticket, hands work to the agents, accepts each slice |
+| Driver | the developer running Copilot CLI | Starts the ticket, hands work to the agents (or lets `./devgent go` do it), accepts each slice |
 | Approver | another human | Answers the decisions, dispositions the objections, approves the plan and later the diff on GitHub |
-| `scout` | agent | Reads the code and the ticket, proposes a tier. Writes nothing. |
+| `scout` | agent | Reads the code and the ticket, proposes a tier. Writes only its report, in the scratch folder. |
 | `architect` | agent | Writes `plan.md` |
 | `reviewer` | agent | Challenges the plan, then reviews the diff, in `review.md` |
 | `implementer` | agent | Builds one slice at a time, inside that slice's paths |
 | `investigator` | agent | Finds the cause of a reported issue from logs and code; writes only its investigation folder ([use case 10](#10-investigating-a-reported-issue)) |
 | `onboarder` | agent | Fills the conventions and settings from the code, asks about anything uncertain, proposes splitting a large conventions file; writes only the setup files ([Onboarding](../README.md#onboarding)) |
 
-You hand work to an agent by naming it in your prompt, for example
-`Use the scout agent to triage ORD-142: <ticket text>`.
+`./devgent go` starts the agent whose turn it is. To hand work over yourself, name the agent in
+your prompt, for example `Use the scout agent to triage ORD-142: <ticket text>`.
 
 The service below is checked out at `~/src/orders`. `./devgent start` gives each ticket its own
 worktree next to it, `~/src/orders.worktrees/<ticket-id>`, and every command after `start` runs
@@ -62,8 +89,14 @@ Reproduced by `OrderMapperTest.zeroAmountKeepsCurrency` (new, failing).
 `./gradlew test --tests '*OrderMapperTest'`
 ```
 
-Make the change, commit, open a pull request. There are no slices, no decision list and no plan
-approval; normal PR review covers the diff.
+Make the change and commit it, then:
+
+```bash
+./devgent submit                       # commits the task note, shows the gates, then asks before it
+                                       #   pushes and opens the pull request
+```
+
+There are no slices, no decision list and no plan approval; normal PR review covers the diff.
 
 If the fix turns out to touch a migration or security configuration, `./devgent tier` shows the
 higher floor and the hook refuses the write. Start again at that tier; only a human lowers one.
@@ -229,10 +262,16 @@ driver writes the retrospective in `log.md` and runs `./devgent state DONE`.
 **Use it when** a driver asks you to approve a plan.
 
 ```bash
-./devgent start ORD-142 --tier T1       # the branch exists on origin: this checks it out into a worktree of your own
+./devgent start ORD-142                 # the branch exists on origin: this checks it out into a worktree of your own
 cd ../orders.worktrees/ORD-142
-./devgent view --open
+./devgent view --open                   # read the plan as one page
+./devgent approve                       # then answer and approve, in one command
 ```
+
+`approve` shows each open decision with its options and the recommendation, and each objection,
+and asks for your answer. It commits them, then asks before it pushes and submits your approving
+review. The rest of this use case is the same thing by hand, for when you would rather read and
+answer on the page, or approve in GitHub's review screen.
 
 (`gh pr checkout 87` in a spare checkout works too; the worktree just keeps your own work untouched.)
 
@@ -278,8 +317,8 @@ Editing the `- Answer:` line by hand, or in GitHub's web editor, does the same t
 does not have to be one of the letters: `./devgent answer D-01 neither, see Q-02` is recorded as
 written. Then:
 
-1. In `review.md`, write `accepted`, `rejected` (with a reason) or `deferred` (to a named person)
-   for each objection.
+1. Give each objection a disposition: `./devgent dispose O-01 accepted`, `rejected` with a reason
+   or `deferred` to a named person (or write it in the table in `review.md`).
 2. Commit and push both files.
 3. Submit an approving review on the PR. Approve after the commit: the approval is tied to the
    exact `plan.md` you reviewed.
@@ -359,10 +398,11 @@ which by now is accepted, and names the findings:
 
 ```bash
 ./devgent slice start S-01 --reopen "F-01"   # human only; the state goes back to IMPLEMENTING
-# "Use the implementer agent to fix F-01 in S-01"  -> a new commit with the `Slice: S-01` trailer
+./devgent go                                 # starts the implementer on "Fix F-01 in slice S-01": a new
+                                             #   commit with the `Slice: S-01` trailer, then it runs
 ./devgent slice review S-01 -m "F-01: optimistic lock on Order.version; OrderServiceTest 5 passed"
-./devgent slice accept S-01
-./devgent state IN_REVIEW                    # then the reviewer writes round 2
+                                             # go asks "Accept S-01 and go on?"; a yes puts the ticket
+                                             #   back IN_REVIEW and starts the reviewer on round 2
 ```
 
 The `review` gate fails until the latest round shows `F-01` as `fixed` and `F-02` decided (and,
@@ -395,9 +435,9 @@ status to `answered` with its source, or the approver writes `risk-accepted`, an
 **Use it when** you, a colleague or a new agent session comes back to a ticket.
 
 ```bash
-cd ../orders.worktrees/ORD-142          # your own worktree; or, on another machine:
-./devgent start ORD-142 --tier T1       # checks out the existing origin/ORD-142 into a new worktree
-./devgent status
+./devgent tickets                       # every ticket checked out here, its state and its folder
+./devgent status -t ORD-142             # from any folder of the repository; or cd into its worktree
+./devgent start ORD-142                 # on another machine: checks out origin/ORD-142 into a new worktree
 ```
 
 ```
@@ -420,8 +460,8 @@ next: review S-02, then `./devgent slice accept S-02` (or `./devgent slice start
 
 The ticket folder is the memory, not the chat. `./devgent view --open` gives the same picture with
 the decisions and their answers, which is the quickest way to learn why the code looks the way it
-does. When you forget where a ticket lives, `./devgent status` in the main checkout lists every
-ticket open in a worktree with its state and path.
+does. `./devgent go -t ORD-142` picks the ticket up where it stopped: here it shows S-02's
+report and asks whether to accept it.
 
 ## 9. Two tickets at once
 
@@ -432,17 +472,14 @@ move another one on in the meantime.
 cd ~/src/orders                          # the main checkout, on main
 ./devgent start ORD-142 --tier T1        # -> ../orders.worktrees/ORD-142
 ./devgent start ORD-150 --tier T0        # -> ../orders.worktrees/ORD-150; ORD-142 is untouched
-./devgent status
+./devgent tickets
 ```
 
 ```
-no active ticket on this branch
+  ORD-142        T1  PLANNING      0 of 2 slices accepted     /home/me/src/orders.worktrees/ORD-142
+  ORD-150        T0  TRIAGED                                  /home/me/src/orders.worktrees/ORD-150
 
-tickets in other worktrees of this repository:
-  ORD-142        PLANNING       /home/me/src/orders.worktrees/ORD-142
-  ORD-150        TRIAGED        /home/me/src/orders.worktrees/ORD-150
-
-next: `./devgent start <ticket-id> --tier T0|T1|T2` creates the ticket's worktree (...)
+Resume one from anywhere in the repository with `-t`: `./devgent next -t ORD-150`
 ```
 
 Open one Copilot CLI session per worktree. Each session sees only its own ticket: the hook
@@ -632,8 +669,8 @@ open the pull request. Once it is merged, `rm -r .devgent-backup`.
 set no tier floor, so this is T0 even for a class in `security/` or `client/`.
 
 ```bash
-./devgent tier --paths src/test/java/com/acme/orders/security/TokenServiceTest.java   # path floor: T0
-./devgent start ORD-171 --tier T0
+./devgent start ORD-171 --paths src/test/java/com/acme/orders/security/TokenServiceTest.java
+                                       # tier T0 (path floor T0): test files set no floor
 cd ../orders.worktrees/ORD-171
 ```
 
@@ -662,15 +699,15 @@ diff. If a test shows the class is wrong, the fix is a separate ticket at the ti
 
 ```bash
 ./devgent share     # tests: every line from the agent's commit
-gh pr create --fill --label "AI-Adoption"
+./devgent submit    # asks, then pushes and opens the pull request with your `pr.labels`
 ```
 
 ## When a gate says no
 
 | Message contains | What it means | What to do |
 | --- | --- | --- |
-| `ticket` | A source edit in a checkout with no ticket folder | `./devgent start <id> --tier ...`, then work inside the worktree it creates |
-| `plan-approval` | No approving review covers the current `plan.md` | Commit the plan, open a draft PR, ask the approver. If you edited the plan after approval, it needs approving again. |
+| `ticket` | A source edit in a checkout with no ticket folder | `./devgent go <id>` or `./devgent start <id>`, then work inside the worktree it creates |
+| `plan-approval` | No approving review covers the current `plan.md` | `./devgent submit`, then ask the approver (`./devgent approve`). If you edited the plan after approval, it needs approving again. |
 | `slice-paths` | A write outside the active slice's `Paths` | Wrong slice, or the plan missed a file: see [use case 5](#5-the-plan-turns-out-to-be-wrong) |
 | `tier-floor` | The files touched need a higher tier than the plan declares | Raise the tier in `plan.md` and plan to that tier |
 | `slice-size` | A slice changed more production lines than the cap | Split the slice in the plan |

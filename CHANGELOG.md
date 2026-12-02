@@ -34,10 +34,14 @@ pass `structure`: add a `Class` column to its scenario table (see "The ticket pa
   takes `-t <ticket-id>` to act on one from any folder of the repository.
 - New: `./devgent stats` times a ticket phase by phase (planning, plan approval, implementing,
   review, diff approval), the turnaround from start to a ready pull request, and how long slices
-  waited to be read; `--all` and `--since <date>` cover every ticket, with medians.
+  waited to be read; `--all` and `--since <date>` cover every ticket, with the driver and
+  medians, and `--csv` prints them for a spreadsheet. When the first slice starts, the CLI asks
+  GitHub when the pull request was opened and approved and writes both into `log.md`, so plan
+  approval is timed however the approval was given.
 - **Log format:** entries the commands write now carry the time, `- 2026-12-02T14:05Z slice S-01
   started`; an entry with the date alone still parses. `start`, the first `submit` and `ready`
-  add an entry each (`ticket started`, `ticket sent`, `ticket ready`), which `stats` reads.
+  add an entry each (`ticket started ... by <driver>`, `ticket sent`, `ticket ready`), and the first
+  slice start adds `plan approved by <reviewer>`; `stats` reads them.
   Tickets in flight keep working; their earlier phases show as `~` or `-`.
 
 ### One command per handoff
@@ -54,7 +58,8 @@ approving on GitHub by hand is unchanged.
   accepted|rejected|deferred [reason or owner]` writes one disposition, as `answer` writes one
   answer.
 - New: `./devgent ready` runs the gates as CI does for a ready pull request, pushes, refreshes
-  the description and marks the pull request ready. It refuses while a gate fails.
+  the description and marks the pull request ready. Failing gates are shown and named in the
+  question, and do not stop it: CI stays the judge.
 - These four list what they are about to send to GitHub and wait for a yes at a terminal; the
   local commit of the ticket folder needs no question. The hook blocks agents from `next`,
   `submit`, `approve`, `ready` and `dispose`.
