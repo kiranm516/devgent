@@ -16,6 +16,9 @@ Every day
   start <ticket-id> --paths FILE...  create the ticket's worktree, branch and folder at the tier the
                                  path rules set for those files (--tier T1 names it or raises it;
                                  --here: this checkout). Joining a ticket that exists needs neither
+      start <ticket-id> --idea   an idea ticket: agree to an approach and slices, build, and write
+                                 the full plan before review
+  agree                          idea mode: the driver agrees to the idea plan, so building can start
   submit                         commit the ticket folder, run the gates, push and open the pull
                                  request (a draft for T1 and T2); asks before anything is sent
   approve                        the approver: answer the decisions, dispose the objections, commit,
@@ -77,7 +80,9 @@ COMMANDS = (
     ("Work a ticket", (
         ("start", "create the ticket's worktree, branch and folder, or join a ticket that exists",
          ["start ABC-123 --paths src/main/java/app/OrderService.java", "start ABC-123 --tier T1",
-          "start ABC-123    # join a ticket a colleague started"]),
+          "start ABC-123    # join a ticket a colleague started",
+          "start IDEA-export --idea    # ideate, agree, build; the full plan comes before review"]),
+        ("agree", "idea mode: agree to the idea plan, so the first slice can start", ["agree"]),
         ("go", "carry the ticket forward: run each step that is due and start the agent whose turn it is",
          ["go", "go ABC-123    # no ticket yet: starts the scout on triage", "go --print    # show the agent command, run nothing"]),
         ("next", "run the step that is due (submit, start the next slice, ready), or say whose turn it is",
@@ -125,7 +130,7 @@ COMMANDS = (
     )),
 )
 # commands that act on one ticket and so take `-t <ticket-id>`
-TICKET_COMMANDS = ("status", "go", "next", "submit", "approve", "ready", "slice", "state", "override", "stats", "view",
+TICKET_COMMANDS = ("status", "go", "next", "submit", "approve", "agree", "ready", "slice", "state", "override", "stats", "view",
                    "check", "tier", "share", "answer", "dispose")
 
 
@@ -153,6 +158,9 @@ def _parser():
                    help="the ticket's tier; with --paths, taken only when it is above the path floor")
     p.add_argument("--paths", nargs="+", metavar="FILE",
                    help="files the ticket is expected to change: the tier is the path floor for them")
+    p.add_argument("--idea", action="store_true",
+                   help="idea mode: agree to an approach and slices (`./devgent agree`), build them, and "
+                        "write and approve the full plan before review")
     p.add_argument("--here", action="store_true",
                    help="switch this checkout to the new branch instead of creating a worktree")
     p.add_argument("--path", help="folder for the ticket's worktree (default: next to the main checkout, "
@@ -191,7 +199,7 @@ def _parser():
     p.add_argument("objection")
     p.add_argument("disposition")
     p.add_argument("note", nargs="*")
-    for name in ("next", "submit", "approve", "ready"):
+    for name in ("next", "submit", "approve", "agree", "ready"):
         sub.add_parser(name)
     p = sub.add_parser("override")
     p.add_argument("gate")
@@ -489,9 +497,10 @@ def main(argv=None):
     elif args.cmd == "logs":
         _logs(root, args)
     elif args.cmd in ("start", "new"):
-        flow.start(root, args.ticket, args.tier, here=args.here, path=args.path, paths=args.paths)
-    elif args.cmd in ("next", "submit", "approve", "ready"):
-        return {"next": flow.advance, "submit": flow.submit, "approve": flow.approve, "ready": flow.ready}[args.cmd](root)
+        flow.start(root, args.ticket, args.tier, here=args.here, path=args.path, paths=args.paths, idea=args.idea)
+    elif args.cmd in ("next", "submit", "approve", "agree", "ready"):
+        return {"next": flow.advance, "submit": flow.submit, "approve": flow.approve, "agree": flow.agree,
+                "ready": flow.ready}[args.cmd](root)
     elif args.cmd == "dispose":
         flow.dispose(root, args.objection, args.disposition, " ".join(args.note))
     elif args.cmd == "slice":

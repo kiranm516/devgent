@@ -102,23 +102,35 @@ def _paste_triage(root, ticket, text):
     return True
 
 
-def _scaffold(where, settings, ticket_id, tier, report):
-    ci.new_ticket(where, ticket_id, tier)
+def _who(root):
+    return tk.git(root, "config", "user.name", check=False) or os.environ.get("USER", "unknown")
+
+
+def _scaffold(where, settings, ticket_id, tier, report, idea=False):
+    ci.new_ticket(where, ticket_id, tier, idea)
     ticket = tk.Ticket(where, settings, ticket_id)
-    who = tk.git(where, "config", "user.name", check=False) or os.environ.get("USER", "unknown")
-    ticket.append_log("ticket started, tier %s, by %s" % (tier, who))
+    ticket.append_log("ticket started, tier %s,%s by %s" % (tier, " idea mode," if idea else "", _who(where)))
     if report and _paste_triage(where, ticket, report[1]):
         print("put the scout's report (%s) under `## Triage` in %s" % (report[0], ticket.rel("plan.md")))
 
 
-def start(root, ticket_id, tier=None, here=False, path=None, paths=None):
+def _idea_tier(tier):
+    """An idea ticket has slices and a true-up, so it is never T0."""
+    if tier == "T0":
+        print("idea mode starts at T1: a T0 change needs no plan (start it without --idea)")
+        return "T1"
+    return tier
+
+
+def start(root, ticket_id, tier=None, here=False, path=None, paths=None, idea=False):
     """Create the ticket's worktree and branch (unless already on its branch) and scaffold its folder.
     Returns the folder the ticket lives in.
 
     The default is one git worktree per ticket, so several tickets can be worked on at once:
     the checkout `start` runs in keeps its branch, and the ticket lives in its own folder next to
     the main checkout (`worktrees.dir` in the settings, or `--path`, say where). `here` switches
-    this checkout to the new branch instead, as `git switch -c` would.
+    this checkout to the new branch instead, as `git switch -c` would. `idea` scaffolds an idea
+    plan: the driver agrees to an approach, and the full plan is written before review.
     """
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", ticket_id):
         raise FlowError("invalid ticket id %r: use letters, digits, '.', '_' and '-'" % ticket_id)
@@ -133,17 +145,22 @@ def start(root, ticket_id, tier=None, here=False, path=None, paths=None):
         tier = max([t for t in (tier, report[2]) if t], default=None)  # none named: the path floor decides
         print("from the scout's report %s: proposed tier %s, files likely to change: %d"
               % (report[0], report[2] or "none", len(report[3])))
+    if idea and not tier and not paths:
+        tier = "T1"  # nobody knows the files yet; the hook raises it when a slice reaches a T2 path
+    go_on = "the architect on %s/plan.md" % folder
+    if idea:
+        go_on = "the architect on the approach, with you; `./devgent agree` once you agree to it"
     # .git/info/exclude is shared by every worktree of the repository
     tk.git_exclude(root, "/%s/" % settings.scratch_dir, "scratch files; never commit them")
     branch = tk.git(root, "rev-parse", "--abbrev-ref", "HEAD", check=False)
     if tk._names(ticket_id, branch) or here:
         tier = _triage_tier(root, settings, tier, paths)
+        tier = _idea_tier(tier) if idea else tier
         if not tk._names(ticket_id, branch):
             tk.git(root, "switch", "-c", ticket_id)
             print("switched to new branch %s" % ticket_id)
-        _scaffold(root, settings, ticket_id, tier, report)
-        print("next: `./devgent go` starts the architect on %s/plan.md; `./devgent status` shows what "
-              "it still lacks" % folder)
+        _scaffold(root, settings, ticket_id, tier, report, idea)
+        print("next: `./devgent go` starts %s; `./devgent status` shows what it still lacks" % go_on)
         return root
 
     for other, other_branch in tk.worktrees(root):
@@ -158,6 +175,7 @@ def start(root, ticket_id, tier=None, here=False, path=None, paths=None):
     # joining a ticket whose folder is on its branch already needs no tier: the plan carries it
     if not ((local or remote) and tk.git(root, "ls-tree", "--name-only", local or remote, "--", folder, check=False)):
         tier = _triage_tier(root, settings, tier, paths)
+        tier = _idea_tier(tier) if idea else tier
     if local:
         origin = "existing branch %s" % ticket_id
         tk.git(root, "worktree", "add", dest, ticket_id)
@@ -171,9 +189,9 @@ def start(root, ticket_id, tier=None, here=False, path=None, paths=None):
     if os.path.exists(os.path.join(dest, folder)):
         print("%s is already there; nothing scaffolded" % folder)
     else:
-        _scaffold(dest, settings, ticket_id, tier, report)
-    print("next: `cd %s`, then `./devgent go` starts the architect on %s/plan.md; `./devgent status` "
-          "shows what it still lacks" % (dest, folder))
+        _scaffold(dest, settings, ticket_id, tier, report, idea)
+    print("next: `cd %s`, then `./devgent go` starts %s; `./devgent status` shows what it still lacks"
+          % (dest, go_on))
     return dest
 
 
@@ -316,9 +334,44 @@ def slice_step(root, action, slice_id, message=None, reopen=None):
         raise FlowError("log.md did not take the entry (%s is %s, expected %s); check the end of %s"
                         % (slice_id, now, expected, ticket.rel("log.md")))
     print("%s: %s" % (slice_id, now))
-    if action == "accept" and all(ticket.log().slice_status.get(s) == "accepted" for s in plan.slices):
+    if action == "accept" and not ticket.log().work_left(plan):
+        if plan.idea and (tk.check_plan_structure(plan) or not tk.plan_approval(root, ticket)[0]):
+            print("every slice in the plan is accepted. More to build: the architect adds a slice. Done "
+                  "building: the architect trues up the plan (`./devgent go`), and it is approved before review")
+            return
         _set_state(ticket, "IN_REVIEW", "all slices accepted")
         print("all slices are accepted: state IN_REVIEW. Run the reviewer on the diff, in a new session")
+
+
+def agree(root):
+    """Idea mode: the driver's agreement to the approach and the slices in the idea plan. It
+    stands in for the plan approval while the ticket is built; the full plan is approved at the
+    true-up, before review."""
+    _, ticket, plan = _ticket_with_plan(root)
+    if not plan.idea:
+        raise FlowError("this ticket is not in idea mode (plan.md has no `mode: idea`): its plan is approved "
+                        "on GitHub, with `./devgent submit` and then `./devgent approve`")
+    lacks = tk.check_idea_structure(plan)
+    if lacks:
+        raise FlowError("nothing to agree to yet:\n  - %s" % "\n  - ".join(lacks))
+    for slice_id in sorted(plan.slices):
+        print("%s: %s\n  paths  %s" % (slice_id, plan.slice_info[slice_id].get("goal", ""),
+                                       ", ".join(plan.slices[slice_id])))
+    ticket.append_log("agreed idea by %s [plan v%s]" % (_who(root), plan.version))
+    print("agreed to the idea plan v%s (tier %s). Slices are built and accepted one at a time; the plan may "
+          "change between them. Before review the architect trues it up and it is approved on GitHub."
+          % (plan.version, plan.tier))
+    print("next: `./devgent go`")
+    return 0
+
+
+def _approval(root, ticket, plan, log):
+    """(approved, reason) as `next_action` needs it, without asking GitHub when it cannot matter."""
+    if plan.tier not in ("T1", "T2"):
+        return True, "not needed for T0"
+    if plan.idea and (not log.agreed or log.work_left(plan)):
+        return False, "idea mode: the plan is approved once it is trued up, before review"
+    return tk.plan_approval(root, ticket)
 
 
 def set_state(root, state, reason):
@@ -426,8 +479,20 @@ def next_action(root, settings, ticket, plan, log, approval):
             return None, "fill in the task note (%s)" % "; ".join(errors)
         return None, ("make the change and commit it, then `./devgent submit` pushes the branch and opens "
                       "the pull request for normal review")
+    if plan.idea and not log.agreed:
+        lacks = tk.check_idea_structure(plan)
+        if lacks:
+            return ("agent", "architect", "Work out the approach for idea ticket %s with the driver and write "
+                                          "the idea plan." % ticket.id), (
+                "the idea plan is not ready to agree to (%d open): the architect's turn, with you. First: %s"
+                % (len(lacks), lacks[0]))
+        return None, ("read plan.md: the approach, the slices and what is left open. If you agree, "
+                      "`./devgent agree`, then `./devgent go` starts the first slice")
+    # idea mode: the slices are built on the driver's agreement; the full plan and its approval
+    # come once they are all accepted (the true-up)
+    building = plan.idea and log.work_left(plan)
     errors += tk.check_review_structure(ticket.read("review.md"), settings)
-    if not approval[0]:
+    if not approval[0] and not building:
         authors = [e for e in errors if not APPROVER_OWNED.search(e)]
         if authors:
             # the plan comes first; the challenge is the reviewer's, in a session of its own
@@ -438,6 +503,15 @@ def next_action(root, settings, ticket, plan, log, approval):
                 if plan.sections.get("triage"):
                     turn = ("architect", "Write the plan for ticket %s from the scout's report under "
                                          "`## Triage`." % ticket.id)
+                if plan.idea:
+                    turn = ("architect", "True up the plan of idea ticket %s: ask the driver whether anything "
+                                         "is left to build, then write the full plan for what was built."
+                            % ticket.id)
+            if plan.idea:
+                return ("agent",) + turn, (
+                    "every slice is accepted: the plan is trued up and approved before review (%d open). More "
+                    "to build instead: ask the architect for another slice. The %s's turn. First: %s"
+                    % (len(authors), turn[0], authors[0]))
             return ("agent",) + turn, (
                 "the plan is not ready for approval (%d issues; `./devgent check` lists them once the ticket "
                 "folder is committed): the %s's turn. First: %s" % (len(authors), turn[0], authors[0]))
@@ -506,9 +580,10 @@ def _mismatch(ticket, plan, log, slice_id):
     if was is None:  # sent back by an older kit or by hand: nothing says which version was wrong
         return None, ("%s waits on a plan revision. Once the revised plan is approved: `./devgent state "
                       "IMPLEMENTING`, then the implementer continues" % slice_id)
-    if str(plan.version) != was.group(1):  # revised, and this branch is only reached with it approved
-        return ("state", "IMPLEMENTING"), ("the revised plan (v%s) is approved: `./devgent state IMPLEMENTING`, "
-                                           "then the implementer continues %s" % (plan.version, slice_id))
+    if str(plan.version) != was.group(1):  # revised; outside idea mode only reached with it approved
+        return ("state", "IMPLEMENTING"), ("the revised plan (v%s) is %s: `./devgent state IMPLEMENTING`, "
+                                           "then the implementer continues %s"
+                                           % (plan.version, "in place" if plan.idea else "approved", slice_id))
     return ("agent", "architect", "Revise the plan of ticket %s for the mismatch logged for slice %s, and raise "
                                   "plan_version." % (ticket.id, slice_id)), (
         "the plan does not match the code (%s): the architect revises it (\"Use the architect agent to revise "
@@ -551,8 +626,13 @@ def status(root):
     print(trailer)
     approval = (True, "not needed for T0")
     if plan and plan.tier in ("T1", "T2"):
-        approval = tk.plan_approval(root, ticket)
-        print("plan approval %s" % ("yes" if approval[0] else "no"))
+        approval = _approval(root, ticket, plan, log)
+        if plan.idea:
+            print("mode          idea: %s" % ("agreed by %s; the plan may change between slices" % log.agreed
+                                              if log.agreed else "not agreed yet (`./devgent agree`)"))
+        print("plan approval %s" % ("yes" if approval[0] else
+                                    "at the true-up, before review" if plan.idea and approval[1].startswith("idea")
+                                    else "no"))
         print("slice cap     %d production lines per slice (net; test code does not count)" % settings.slice_cap)
         for slice_id in sorted(plan.slices):
             print("slice %-7s %s" % (slice_id, log.slice_status.get(slice_id, "not started")))
@@ -874,7 +954,7 @@ def approve(root):
 def advance(root):
     """`./devgent next`: run the mechanical step that is due, or say whose turn it is."""
     settings, ticket, plan = _ticket_with_plan(root)
-    approval = tk.plan_approval(root, ticket) if plan.tier in ("T1", "T2") else (True, "not needed for T0")
+    approval = _approval(root, ticket, plan, ticket.log())
     action, text = next_action(root, settings, ticket, plan, ticket.log(), approval)
     if action is None or action[0] in ("agent", "accept"):
         print("next: %s" % text)
@@ -887,7 +967,8 @@ def advance(root):
         slice_step(root, "start", action[1])
     else:
         set_state(root, action[1], "")
-    print("next: %s" % next_step(root, settings, ticket, ticket.plan(), ticket.log(), approval))
+    plan = ticket.plan()
+    print("next: %s" % next_step(root, settings, ticket, plan, ticket.log(), _approval(root, ticket, plan, ticket.log())))
     return 0
 
 
@@ -973,7 +1054,7 @@ def go(root, ticket_id=None, show_only=False):
     last = None
     for _ in range(50):  # a ticket has far fewer steps; this only stops a loop that cannot end
         plan, log = ticket.plan(), ticket.log()
-        approval = tk.plan_approval(root, ticket) if plan.tier in ("T1", "T2") else (True, "not needed for T0")
+        approval = _approval(root, ticket, plan, log)
         action, text = next_action(root, settings, ticket, plan, log, approval)
         if action is None or action == last:  # a person's turn, or the last step moved nothing
             print("\nnext: %s" % text)

@@ -82,6 +82,49 @@ Record an unknown as an open question with an owner. Never invent a contract, a 
 code or another team's behaviour. If a blocking question is open, set the state to `BLOCKED` in
 `log.md` and name the question and its owner.
 
+## Idea mode
+
+A plan whose front matter says `mode: idea` (the driver started the ticket with `--idea`) is for
+work whose details are found while building. The driver's agreement replaces the plan approval
+until the slices are built; the full plan is written and approved before review.
+
+**Before the agreement.** Work the approach out with the driver, in conversation:
+
+- Ask what they want and what is already fixed. One question at a time, with options and what
+  each costs, grounded in the code (`path:line`). Restate each answer and let them confirm it.
+- Offer two or three approaches with their trade-offs and say which you would take. The driver
+  chooses; never choose for them.
+- Fill the idea plan: `Problem and outcome`, `Approach` (what was considered, what the driver
+  chose and why, what is fixed), `Slices` for what is clear enough to build now (Paths and Exit
+  check; no Covers yet), and `Decide as we build` for what is left open on purpose, each point
+  with the slice expected to settle it. Never plan a slice nobody can describe yet.
+- No plan challenge, no test matrix and no decision list at this stage. Tell the driver to read
+  the plan and run `./devgent agree`. You cannot run it and never write that entry.
+
+**Between slices.** The plan may change without a new agreement, at the driver's request or
+when the implementer found it does not fit: add a slice, widen a slice's paths, settle an open
+point. Make the change the driver confirmed and nothing else, raise `plan_version`, and append
+`adapt S-nn: <what changed and why>` to `log.md`. Never remove or renumber a slice that has
+commits. A change of approach is the driver's decision: ask, then record it under `Approach`.
+
+**Higher tier.** When a slice needs a file the path rules put at T2, the hook stops the
+implementer. Raise `tier` in the front matter and tell the driver what that adds at the true-up
+(alternatives, diagrams, the security review). Files under a rule marked plan-first (CI and
+deployment, the workflow's own gates) are not built in idea mode at all: they need the full
+plan approved first, so true up early or move them to a ticket of their own.
+
+**True-up.** When every slice is accepted and the driver says nothing is left to build, turn
+the file into the full plan, from the code as it now is (`docs/agent-work/_templates/plan.md`
+has the sections and formats): requirements and scenarios for what was built, the design and
+change map from the actual diff, the test matrix naming the tests that exist, a `Covers` line on
+every slice, and the decision list. A choice the driver made while building is recorded with its
+answer and who gave it; a choice nobody made yet is an open decision for the approver. Keep
+`mode: idea`, keep the slices and their ids, move what is still under `Decide as we build` into
+decisions or open questions, and delete that section and `Approach` once the design holds their
+content. Then ask for the reviewer's plan challenge; approval is the usual one, on GitHub.
+Describe what the code does, not what was hoped: a gap between the two is a requirement without
+a test, and the structure check will say so.
+
 ## Waiting on another team
 
 When the ticket needs another team's API that is not ready, do not block the whole ticket on it.

@@ -14,6 +14,7 @@ ENTRY = re.compile(r"^- (\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::\d{2})?(?:
 # milestone -> (the entry that marks it, first or last such entry)
 MARKS = (
     ("started", r"ticket started\b", "first"),
+    ("agreed", r"agreed idea\b", "first"),  # idea mode: the driver agreed to the approach
     ("sent", r"ticket sent\b", "first"),
     ("plan approved", r"plan approved\b", "last"),
     ("first slice", r"slice S-\d+ started\b", "first"),
@@ -58,6 +59,7 @@ class TicketStats:
         self.id = ticket.id
         plan, log = ticket.plan(), ticket.log()
         self.tier = plan.tier if plan else "?"
+        self.idea = bool(plan and plan.idea)
         self.state = log.state or "?"
         self.slices = len(plan.slices) if plan else 0
         self.accepted = sum(1 for s in log.slice_status.values() if s == "accepted")
@@ -78,6 +80,7 @@ class TicketStats:
             self.marks["started"] = rows[0][:2]
         self.fix_rounds = sum(1 for _, _, rest in rows if re.match(r"slice S-\d+ started: reopened\b", rest))
         self.mismatches = sum(1 for _, _, rest in rows if rest.startswith("mismatch "))
+        self.adaptations = sum(1 for _, _, rest in rows if rest.startswith("adapt "))  # idea mode
         # time slices spent waiting for the driver to read them
         self.reading, self.reads, waiting = datetime.timedelta(), 0, {}
         for when, _, rest in rows:
@@ -95,6 +98,13 @@ class TicketStats:
         """(duration, exact, finished) for a phase, or None when it has not begun. A phase whose
         end is not marked yet runs until now, if it is the ticket's current one."""
         start, end = next((a, b) for n, a, b in PHASES if n == name)
+        if self.idea:
+            # planning ends with the driver's agreement; the plan is sent and approved after the
+            # slices (the true-up), so nothing waits between an approval and the first slice
+            if name == "start wait":
+                return None
+            if name == "planning":
+                end = "agreed"
         if name == "plan approval" and "plan approved" not in self.marks and "first slice" in self.marks:
             end = "first slice"  # no approval time on record: until the work began
         if start not in self.marks:
@@ -103,7 +113,7 @@ class TicketStats:
         if end in self.marks:
             ended, end_exact = self.marks[end]
             return max(ended - begun, datetime.timedelta()), exact and end_exact, True
-        later = [n for n in LABELS if n in self.marks]
+        later = [n for n in list(LABELS) + ["agreed"] if n in self.marks]
         if not self.open or later[-1] != start:  # the ticket moved on without marking this end
             return None
         return max(self.now - begun, datetime.timedelta()), exact, False
@@ -138,7 +148,7 @@ def _cell(value):
 
 
 def one(stats):
-    head = "%s  %s  %s" % (stats.id, stats.tier, stats.state)
+    head = "%s  %s%s  %s" % (stats.id, stats.tier, " idea mode" if stats.idea else "", stats.state)
     if stats.slices:
         head += "   %d of %d slices accepted" % (stats.accepted, stats.slices)
     out = [head + ("   driver: %s" % stats.driver if stats.driver else ""), ""]
@@ -146,6 +156,11 @@ def one(stats):
     for name in LABELS:
         if stats.tier == "T0" and name not in ("started", "sent"):
             continue
+        if stats.idea and name == "sent" and "agreed" in stats.marks:
+            when = stats.marks["agreed"]
+            line = "  %-22s %-17s" % ("idea agreed", when[0].strftime("%Y-%m-%d %H:%M" if when[1] else "%Y-%m-%d"))
+            phase = stats.phase("planning")
+            out.append((line + ("  %-14s %s" % ("planning", _cell(phase)) if phase and phase[2] else "")).rstrip())
         if name == "plan approved" and name not in stats.marks:
             continue  # only GitHub knows it, and it was not asked: see `plan approval` below
         label = "pull request opened" if (stats.tier == "T0" and name == "sent") else LABELS[name]
@@ -153,6 +168,8 @@ def one(stats):
         when = mark[0].strftime("%Y-%m-%d %H:%M" if mark[1] else "%Y-%m-%d") if mark else "-"
         line = "  %-22s %-17s" % (label, when)
         phase = stats.phase(ends[name]) if name in ends else None
+        if stats.idea and name in ("sent", "first slice"):
+            phase = None  # shown on the `idea agreed` line; no wait between approval and first slice
         if phase and phase[2]:
             line += "  %-14s %s" % (ends[name] if stats.tier != "T0" else "work", _cell(phase))
         out.append(line.rstrip())
@@ -167,8 +184,9 @@ def one(stats):
     if stats.reads:
         out.append("  slices waited for you   %s across %d %s" % (span(stats.reading), stats.reads,
                                                                   "read" if stats.reads == 1 else "reads"))
-    out.append("  fix rounds %d   overrides %d   plan mismatches %d"
-               % (stats.fix_rounds, stats.overrides, stats.mismatches))
+    out.append("  fix rounds %d   overrides %d   plan mismatches %d%s"
+               % (stats.fix_rounds, stats.overrides, stats.mismatches,
+                  "   adaptations %d" % stats.adaptations if stats.idea else ""))
     out += ["", "Times are UTC, from log.md. `~`: worked out from an entry with a date and no time. "
                 "`+`: still running."]
     return "\n".join(out)
@@ -187,7 +205,7 @@ def table(all_stats):
     head = "%-14s %-4s %-13s %9s " % ("ticket", "tier", "state", "to PR") + " ".join("%13s" % n for n in names)
     out = [head + "  slices fix ovr  driver"]
     for s in all_stats:
-        out.append(("%-14s %-4s %-13s %9s " % (s.id, s.tier, s.state, _cell(s.total()))
+        out.append(("%-14s %-4s %-13s %9s " % (s.id, s.tier + ("*" if s.idea else ""), s.state, _cell(s.total()))
                     + " ".join("%13s" % _cell(s.phase(n)) for n in names)
                     + "  %2d/%-2d %4d %3d  %s" % (s.accepted, s.slices, s.fix_rounds, s.overrides, s.driver)).rstrip())
     done = lambda values: [v[0] for v in values if v and v[2]]
@@ -198,6 +216,9 @@ def table(all_stats):
                    + " ".join("%13s" % (span(m) if m else "-") for m in medians[1:]))
     out += ["", "`to PR`: from the ticket's start to its pull request being ready for the diff review. "
                 "`~`: from a date with no time. `+`: still running. Times are UTC, from each log.md."]
+    if any(s.idea for s in all_stats):
+        out.append("`*`: idea mode. `planning` runs to the driver's agreement, and `plan approval` is the "
+                   "true-up after the slices.")
     return "\n".join(out)
 
 
@@ -210,13 +231,14 @@ def csv_text(all_stats):
     out = [",".join(["ticket", "tier", "state", "driver", "started", "to_pr_min"]
                     + [n.replace(" ", "_") + "_min" for n in names]
                     + ["slice_read_wait_min", "slices", "slices_accepted", "fix_rounds", "overrides",
-                       "plan_mismatches"])]
+                       "plan_mismatches", "mode", "adaptations"])]
     for s in all_stats:
         started = s.marks["started"][0].strftime("%Y-%m-%dT%H:%MZ") if "started" in s.marks else ""
         out.append(",".join([cell(s.id), s.tier, s.state, cell(s.driver), started, minutes(s.total())]
                             + [minutes(s.phase(n)) for n in names]
                             + [str(int(s.reading.total_seconds() // 60)) if s.reads else "", str(s.slices),
-                               str(s.accepted), str(s.fix_rounds), str(s.overrides), str(s.mismatches)]))
+                               str(s.accepted), str(s.fix_rounds), str(s.overrides), str(s.mismatches),
+                               "idea" if s.idea else "", str(s.adaptations)]))
     return "\n".join(out)
 
 

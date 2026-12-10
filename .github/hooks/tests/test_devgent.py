@@ -1001,6 +1001,164 @@ class RepoTest(unittest.TestCase):
         self.assertIn("state IMPLEMENTING -> IN_REVIEW: all slices accepted", ticket.read("log.md"))
         self.assertIn("review the diff", self.next(approved=True))
 
+    # ---- idea mode: agree, build, true up -----------------------------------
+
+    IDEA = """---
+ticket: ABC-1
+tier: {tier}
+mode: idea
+plan_version: 1
+---
+# Idea plan: ABC-1
+
+## Problem and outcome
+Today: orders without a customer id are stored.
+
+## Approach
+Validate in the service; the controller stays as it is.
+
+## Slices
+### S-01: validation
+- Paths: `src/main/java/app/OrderService.java`, `src/test/java/app/**`{more}
+
+## Decide as we build
+- The error text: settled in S-01.
+"""
+
+    def idea(self, tier="T1", more="", log="state: PLANNING\n"):
+        self.write("docs/agent-work/ABC-1/plan.md", self.IDEA.format(tier=tier, more=more))
+        self.write("docs/agent-work/ABC-1/log.md", log)
+        if self.git("status", "--porcelain"):
+            self.commit("ABC-1 idea plan")
+        return self.git("rev-parse", "HEAD")
+
+    def test_idea_mode_builds_on_the_drivers_agreement(self):
+        self.idea(log="state: PLANNING\n- 2026-12-10 slice S-01 started\n")
+        self.assertIn("agrees to the idea plan", self.pre("edit", {"path": self.SRC}))
+        # only a person agrees
+        self.assertIn("dangerous-action", self.pre("bash", {"command": "./devgent agree"}))
+        args = {"path": "docs/agent-work/ABC-1/log.md", "new_str": "- 2026-12-10 agreed idea by me [plan v1]"}
+        self.assertIn("written by a human", self.pre("edit", args, agentName="architect"))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            flow.agree(self.root)
+        self.assertIn("S-01: validation", out.getvalue())
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        self.assertEqual(ticket.log().agreed, "Test Driver [plan v1]")
+        # no pull request and no approval, and the slice still bounds the write
+        self.assertIsNone(self.pre("edit", {"path": self.SRC}))
+        self.assertIn("slice-paths", self.pre("edit", {"path": "src/main/java/app/Other.java"}))
+        # the plan may change between slices without anyone approving again
+        self.idea(more=", `src/main/java/app/Other.java`", log=ticket.read("log.md"))
+        self.assertIsNone(self.pre("edit", {"path": "src/main/java/app/Other.java"}))
+
+    def test_idea_mode_stops_at_a_higher_tier_and_leaves_plan_first_files_to_an_approved_plan(self):
+        log = "state: PLANNING\n- 2026-12-10 agreed idea by Test Driver [plan v1]\n- 2026-12-10 slice S-01 started\n"
+        more = ", `src/main/resources/db/migration/**`, `.github/workflows/**`"
+        self.idea(more=more, log=log)
+        migration = "src/main/resources/db/migration/V2__add.sql"
+        self.assertIn("tier-floor", self.pre("create", {"path": migration}))
+        # raised to T2, a migration is built in idea mode; a workflow file is not
+        commit = self.idea(tier="T2", more=more, log=log)
+        self.assertIsNone(self.pre("create", {"path": migration}))
+        reason = self.pre("create", {"path": ".github/workflows/deploy.yml"})
+        self.assertIn("plan-approval", reason)
+        self.assertIn("tier rule ci-and-deployment", reason)
+        self.assertIsNone(self.pre("create", {"path": ".github/workflows/deploy.yml"}, approved=[commit]))
+        # a repository says which of its rules need the plan first
+        self.assertEqual(self.settings.plan_first(".github/devgent.yml"), "workflow-gates")
+        self.assertIsNone(self.settings.plan_first(migration, True))
+        with open(os.path.join(REPO, config.SETTINGS_PATH)) as fh:
+            good = fh.read()
+        tuned = config.load_settings(self.root, good.replace("  - name: database-migrations\n",
+                                                             "  - name: database-migrations\n    plan_first: true\n"))
+        self.assertEqual(tuned.plan_first(migration, True), "database-migrations")
+        with self.assertRaises(config.ConfigError):
+            config.load_settings(self.root, good.replace("  - name: database-migrations\n",
+                                                         "  - name: database-migrations\n    plan_first: maybe\n"))
+
+    def test_idea_mode_walks_from_the_approach_to_the_true_up(self):
+        self.idea()
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+
+        def act(approved=False):
+            plan_, log = ticket.plan(), ticket.log()
+            approval = (True, "ok") if approved else flow._approval(self.root, ticket, plan_, log)
+            return flow.next_action(self.root, self.settings, ticket, plan_, log, approval)
+        # an idea plan with no approach is the architect's turn, with the driver
+        self.write("docs/agent-work/ABC-1/plan.md", self.IDEA.format(tier="T1", more="").replace("## Approach", "## Notes"))
+        action, text = act()
+        self.assertEqual(action[:2], ("agent", "architect"))
+        self.assertIn("Work out the approach", action[2])
+        with self.assertRaises(flow.FlowError) as caught:
+            flow.agree(self.root)
+        self.assertIn("`## Approach`", str(caught.exception))
+        self.idea()
+        action, text = act()
+        self.assertIsNone(action)
+        self.assertIn("./devgent agree", text)
+        with contextlib.redirect_stdout(io.StringIO()):
+            flow.agree(self.root)
+            self.assertEqual(act()[0], ("slice-start", "S-01"))
+            for step in ("start", "review"):
+                flow.slice_step(self.root, step, "S-01")
+            self.assertEqual(act()[0], ("accept", "S-01"))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                flow.slice_step(self.root, "accept", "S-01")
+        # the last accept does not start the review: the plan is trued up first
+        self.assertIn("trues up the plan", out.getvalue())
+        self.assertEqual(ticket.log().state, "IMPLEMENTING")
+        action, text = act()
+        self.assertEqual(action[:2], ("agent", "architect"))
+        self.assertIn("True up the plan", action[2])
+        self.assertIn("another slice", text)
+        # another slice instead: building goes on, still without an approval
+        self.idea(more="\n\n### S-02: storage\n- Paths: `src/main/java/app/OrderRepository.java`",
+                  log=ticket.read("log.md"))
+        self.assertEqual(act()[0], ("slice-start", "S-02"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            for step in ("start", "review", "accept"):
+                flow.slice_step(self.root, step, "S-02")
+        # trued up: the full plan, still marked as an idea ticket, goes the normal way
+        self.write("docs/agent-work/ABC-1/plan.md", plan(answer="").replace("tier: T1\n", "tier: T1\nmode: idea\n"))
+        self.write("docs/agent-work/ABC-1/review.md", review())
+        self.assertEqual(act()[0], ("submit",))
+        self.assertEqual(act(approved=True)[0], ("state", "IN_REVIEW"))
+
+    def test_idea_mode_in_ci_start_and_stats(self):
+        import datetime
+        self.idea(log="state: IMPLEMENTING\n- 2026-12-01T09:00Z ticket started, tier T1, idea mode, by Ana\n"
+                      "- 2026-12-01T10:30Z agreed idea by Ana [plan v1]\n- 2026-12-01T10:40Z slice S-01 started\n"
+                      "- 2026-12-01T11:00Z adapt S-01: the validator moved to the service\n")
+        self.slice_commit(self.SRC, 20)
+        rows, failed = self.result()
+        self.assertFalse(failed, rows)
+        self.assertIn("idea mode", rows["structure"][1][0])
+        # ready for review means trued up: the full plan and its challenge are due
+        rows, failed = self.result(ready=True)
+        self.assertEqual(rows["structure"][0], ci.FAIL)
+        self.assertIn("`## Requirements`", " ".join(rows["structure"][1]))
+        bad = tk.Plan(self.IDEA.format(tier="T0", more=""))
+        self.assertIn("idea mode at T0", " ".join(tk.check_front_matter(bad, "ABC-1")))
+
+        s = stats.TicketStats(tk.Ticket(self.root, self.settings, "ABC-1"), now=datetime.datetime(2026, 12, 1, 12, 0))
+        self.assertEqual(s.phase("planning")[0], datetime.timedelta(minutes=90))
+        self.assertIsNone(s.phase("start wait"))
+        self.assertEqual((s.idea, s.adaptations), (True, 1))
+        self.assertIn("idea agreed", stats.one(s))
+        self.assertIn("adaptations 1", stats.one(s))
+        self.assertIn("T1*", stats.table([s]))
+        self.assertTrue(stats.csv_text([s]).splitlines()[1].endswith(",idea,1"))
+
+        self.git("checkout", "-q", "main")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            flow.start(self.root, "XYZ-7", here=True, idea=True, tier="T0")
+        self.assertIn("idea mode starts at T1", out.getvalue())
+        started = tk.Ticket(self.root, self.settings, "XYZ-7")
+        self.assertEqual((started.plan().idea, started.plan().tier), (True, "T1"))
+        self.assertEqual(tk.check_front_matter(started.plan(), "XYZ-7"), [])
+        self.assertIn("idea mode, by Test Driver", started.read("log.md"))
+
     # ---- one command per handoff: next, submit, approve, ready ---------------
 
     PR = {"number": 7, "url": "https://example.test/pull/7", "isDraft": True}

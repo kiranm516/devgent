@@ -32,6 +32,9 @@ or credentials) apply to every agent.
 ## Rules
 
 - **No code before an approved plan** (T1, T2). Approval is a human GitHub review on the draft PR.
+  In idea mode (`mode: idea` in `plan.md`) the driver's `./devgent agree` stands in for it while
+  the slices are built, and the full plan is approved before review.
+  An agent never approves, merges, force-pushes, deploys, or writes an `override` entry.
 - **One slice at a time.** When a slice is awaiting review, wait.
 - **Stay in your role.** scout: reads, and writes only its triage report in the scratch folder. refiner: the same, its refinement only. architect: the ticket folder only. implementer: the
   active slice's paths only. reviewer: `review.md` only.

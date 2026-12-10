@@ -30,6 +30,9 @@ LOG_SOURCES = ("manual", "dynatrace-mcp")
 TICKET_SOURCES = ("manual", "atlassian-mcp")
 # The kit's agents: the names `models` may set a model for.
 ROLES = ("scout", "architect", "implementer", "reviewer", "investigator", "onboarder", "refiner")
+# Tier rules idea mode does not cover unless the rule says otherwise (`plan_first: false`): a
+# pushed workflow runs before review, and the kit's own files are the agents' guardrails.
+PLAN_FIRST_RULES = ("ci-and-deployment", "workflow-gates")
 CORRELATION_KEYS = ("name", "field", "pattern", "header", "example")
 # Every key the kit reads; None means the value is not a map with fixed keys.
 KNOWN = {
@@ -310,6 +313,8 @@ class Settings:
                 raise ConfigError("unknown 'when' in tier rule %s" % rule["name"])
             if rule.get("new_files_only") not in (None, True, False):
                 raise ConfigError("new_files_only in tier rule %s must be true or false" % rule["name"])
+            if rule.get("plan_first") not in (None, True, False):
+                raise ConfigError("plan_first in tier rule %s must be true or false" % rule["name"])
 
         self._check_investigation()
         # One hidden top-level folder: it can then never contain a ticket, source or kit folder.
@@ -401,6 +406,16 @@ class Settings:
             return None
         return parts[0]
 
+    def plan_first(self, path, is_new=False):
+        """The name of the tier rule that keeps `path` out of idea mode, or None."""
+        if self.ticket_of(path) or self.is_test(path):
+            return None
+        for rule in self.tier_rules:
+            if plan_first_rule(rule) and not (rule.get("new_files_only") and not is_new) \
+                    and rule.get("when") is None and matches(path, rule["patterns"]):
+                return rule["name"]
+        return None
+
     def tier_floor(self, changes, breaking_api_change=False):
         """Minimum tier for `changes`, an iterable of (path, is_new_file) or
         (path, is_new_file, is_deleted).
@@ -426,6 +441,15 @@ class Settings:
                 if tier == floor and floor != "T0":
                     reasons.append("%s: %s (%s)" % (tier, path, rule["name"]))
         return floor, reasons
+
+
+def plan_first_rule(rule):
+    """True if idea mode does not cover the rule's files: they need an approved plan before any
+    edit. A rule says so with `plan_first`; a settings file from before the key existed gets it
+    for the two rules whose files act before anyone reviews them."""
+    if rule.get("plan_first") is None:
+        return rule["name"] in PLAN_FIRST_RULES
+    return rule["plan_first"]
 
 
 def _strings(what, value):

@@ -23,6 +23,10 @@ The tier decides how much of the path a ticket takes:
 | T1 | A feature, or a change to the public API, the build or runtime configuration | All six steps |
 | T2 | A migration, security configuration, CI and deployment, a new outbound client, a breaking API change, the workflow's own gates | All six steps, plus alternatives and diagrams in the plan |
 
+A ticket whose details are found while building can start in idea mode: the driver agrees to an
+approach and the first slices, the plan may change between slices, and the full plan is written
+and approved before review ([Idea mode](../README.md#idea-mode)).
+
 The scout proposes the tier. The `tier_rules` in `.github/devgent.yml` set a floor from the files
 the change touches, and only a human goes below it.
 

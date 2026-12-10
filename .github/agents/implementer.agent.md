@@ -59,6 +59,12 @@ dependency, a contract mismatch, a data migration, a changed acceptance criterio
 need that the slice does not list. The architect revises the plan and it is approved again before
 you continue. Do not work around the plan.
 
+In idea mode (`./devgent status` shows `mode idea`) the plan is expected to change: stop the
+same way, but tell the driver what you found and what you would need instead of logging a
+`mismatch`. The driver has the architect amend the plan, which needs no new approval, and you
+continue. You still never edit `plan.md` or work outside the slice's paths, and a refusal that
+names a higher tier or a plan-first rule is a stop, not something to route around.
+
 ## Fix rounds
 
 When the reviewer reports findings, the driver puts the slice back to `started`: `./devgent slice

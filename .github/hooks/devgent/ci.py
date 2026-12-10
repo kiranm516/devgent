@@ -233,10 +233,16 @@ def run(root, base, head="HEAD", breaking_api_change=False, ready=False):
             errors, waived = scoped(gate, findings, overrides)
             report.add(gate, errors, overrides, waived=waived)
 
-    errors = tk.check_plan_structure(plan)
-    if plan.tier != "T0":
-        errors += tk.check_review_structure(ticket.read("review.md", head), settings)
-    report.add("structure", errors, overrides)
+    if plan.idea and not ready and log.state not in ("IN_REVIEW", "APPROVED", "DONE"):
+        # still being built: the full plan and its challenge are due at the true-up
+        report.add("structure", tk.check_idea_structure(plan), overrides,
+                   note="idea mode: the full plan and its challenge are checked once the state is "
+                        "IN_REVIEW or the pull request is ready")
+    else:
+        errors = tk.check_plan_structure(plan)
+        if plan.tier != "T0":
+            errors += tk.check_review_structure(ticket.read("review.md", head), settings)
+        report.add("structure", errors, overrides)
 
     if plan.tier == "T0":
         report.skip("review", "T0 is covered by normal pull request review")
@@ -257,7 +263,7 @@ def publish(report, title="Agent workflow gates"):
             fh.write(report.markdown(title))
 
 
-def new_ticket(root, ticket_id, tier):
+def new_ticket(root, ticket_id, tier, idea=False):
     settings = config.load_settings(root)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", ticket_id):
         raise SystemExit("invalid ticket id: %s" % ticket_id)
@@ -266,7 +272,7 @@ def new_ticket(root, ticket_id, tier):
     if os.path.exists(target):
         raise SystemExit("%s already exists" % target)
     os.makedirs(target)
-    names = {"plan.md": "task-note.md" if tier == "T0" else "plan.md", "log.md": "log.md"}
+    names = {"plan.md": "task-note.md" if tier == "T0" else "idea.md" if idea else "plan.md", "log.md": "log.md"}
     if tier != "T0":
         names["review.md"] = "review.md"
     for name, template in names.items():

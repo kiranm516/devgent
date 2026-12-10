@@ -57,11 +57,11 @@ DANGEROUS = [
     # an option may stand between `slice` and its action: `slice -t ABC-1 accept S-01`
     ("accepting a slice", _DEVGENT + r"slice\b%s\baccept\b" % _SEG),
     ("sending the ticket to GitHub or approving it, which a person confirms",
-     _DEVGENT + r"(go|next|submit|approve|ready)\b"),
+     _DEVGENT + r"(go|next|submit|approve|agree|ready)\b"),
     ("opening onboarding", _DEVGENT + r"onboard\b(?!\s+--report\s*$)"),
     ("reopening an accepted slice", _DEVGENT + r"slice\b%s--reopen\b" % _SEG),
     ("writing a human-only log entry",
-     r"\boverride\s+[a-z-]+(:S-\d+)?\s+by\b|\bslice\s+S-\d+\s+accepted\b"),
+     r"\boverride\s+[a-z-]+(:S-\d+)?\s+by\b|\bslice\s+S-\d+\s+accepted\b|\bagreed\s+idea\s+by\b"),
 ]
 _SEP = r"[\\/]"
 SECRET_PATH = re.compile(
@@ -73,7 +73,7 @@ _SAFE_ENV = re.compile(r"\.env\.(example|sample|template|dist)\b")
 # quoted commit messages are text, not commands (unless they embed a substitution)
 _MESSAGE = re.compile(r"(\s-[a-zA-Z]*m|\s--message)(\s+|=)('[^']*'|\"[^\"$`]*\")")
 # words an agent may not put into log.md: those entries belong to a human
-HUMAN_ONLY_LOG = re.compile(r"override|accepted", flags=re.I)
+HUMAN_ONLY_LOG = re.compile(r"override|accepted|agreed idea", flags=re.I)
 ROLE_RULES = (
     # (role name, predicate(path, ticket_file, settings) -> allowed, description). A role matches
     # when the name stands alone in the agent's name: `reviewer` and `acme:reviewer` are the
@@ -266,9 +266,10 @@ def check_write(root, settings, rel, raw, role, approval=tk.plan_approval, waive
     ticket_file = rel.rsplit("/", 1)[-1] if owner else None
     if ticket_file == "log.md" and HUMAN_ONLY_LOG.search(raw or ""):
         deny("override", (
-            "override and slice-accepted entries are written by a human (`./devgent override`, "
-            "`./devgent slice accept`). An agent edit to log.md may not contain the words "
-            "'override' or 'accepted': append your own line without quoting existing ones"
+            "override, slice-accepted and idea-agreed entries are written by a human (`./devgent "
+            "override`, `./devgent slice accept`, `./devgent agree`). An agent edit to log.md may not "
+            "contain the words 'override', 'accepted' or 'agreed idea': append your own line without "
+            "quoting existing ones"
         ))
     if not kit_agent(role):
         return  # the ticket workflow binds the kit's agents only; CI still gates the pull request
@@ -315,11 +316,25 @@ def check_write(root, settings, rel, raw, role, approval=tk.plan_approval, waive
     if plan.tier == "T0":
         return
 
-    ok, reason = approval(root, ticket)
-    if not ok:
-        deny("plan-approval", "no source edits before plan approval: " + reason)
-
     log = ticket.log()
+    if plan.idea:
+        # the driver's agreement stands in for the plan approval until the true-up, except on
+        # the files whose rule says an approved plan comes first
+        if not log.agreed:
+            deny("plan-approval", "no source edits before the driver agrees to the idea plan: the driver "
+                                  "reads plan.md and runs `./devgent agree`")
+        first = settings.plan_first(rel, not os.path.exists(os.path.join(root, rel)))
+        if first and not approval(root, ticket)[0]:
+            deny("plan-approval", (
+                "idea mode does not cover %s (tier rule %s): these files need an approved plan first. "
+                "Stop and tell the driver: the architect writes the full plan, then `./devgent submit` "
+                "and the approver's `./devgent approve`"
+            ) % (rel, first))
+    else:
+        ok, reason = approval(root, ticket)
+        if not ok:
+            deny("plan-approval", "no source edits before plan approval: " + reason)
+
     active = log.active_slices()
     if len(active) != 1:
         waiting = log.awaiting_review()

@@ -10,6 +10,29 @@ update never requires one unless this file says so.
 Settings: none required. A plan already in flight must name a class on every scenario row to
 pass `structure`: add a `Class` column to its scenario table (see "The ticket page" below).
 
+### Idea mode
+
+- New: `./devgent start <id> --idea` starts a ticket whose details are found while building. The
+  architect works out an approach with the driver and writes an idea plan (problem and outcome,
+  approach, first slices, what is left open); the driver's `./devgent agree` stands in for the
+  plan approval while the slices are built; the plan may change between slices (`adapt` entries
+  in `log.md`); and once every slice is accepted the architect trues the file up into the full
+  plan, which is challenged and approved on GitHub before review. Slices are still built one at
+  a time and each is read and accepted by a person.
+- **Gate change:** for a plan with `mode: idea`, the hook's `plan-approval` check accepts the
+  agreement entry in place of a GitHub approval, and CI's `structure` gate checks only the idea
+  plan until the state is `IN_REVIEW` or the pull request is ready. Tickets without `mode: idea`
+  are judged as before.
+- New tier-rule key `plan_first`: the rule's files are not built in idea mode and need the full
+  plan approved first. Without the key, the rules named `ci-and-deployment` and `workflow-gates`
+  take true and every other rule false, so an existing settings file needs no change.
+- `./devgent agree` is human-only: the hook refuses it to agents, and refuses an agent edit of
+  `log.md` that contains `agreed idea`.
+- `./devgent status` shows the mode and who agreed. `./devgent stats` marks idea tickets, times
+  their planning to the agreement and counts `adapt` entries; the CSV gains `mode` and
+  `adaptations` columns at the end.
+- New template `docs/agent-work/_templates/idea.md`.
+
 ### Refining a story before the ticket
 
 - New agent `refiner` and skill `story-readiness`: check a story against a definition of ready

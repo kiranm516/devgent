@@ -119,6 +119,9 @@ investigation:
   redact: []
 
 # The scout proposes a tier; these rules set a floor it cannot go below.
+# `plan_first: true` keeps a rule's files out of idea mode (`./devgent start <id> --idea`): they
+# need the full plan approved before any edit. A rule without the key takes false, except the
+# two named ci-and-deployment and workflow-gates, which take true.
 # Generic Gradle / Spring Boot set: tune per repository and note misfires.
 tier_rules:
   - name: database-migrations
@@ -136,6 +139,7 @@ tier_rules:
 
   - name: ci-and-deployment
     min_tier: T2
+    plan_first: true   # a pushed workflow runs before anyone has reviewed it
     patterns:
       - ".github/workflows/**"
       - "**/Dockerfile"
@@ -144,6 +148,7 @@ tier_rules:
 
   - name: workflow-gates
     min_tier: T2
+    plan_first: true   # the agents' own guardrails
     patterns:
       - ".github/hooks/**"
       - ".github/agents/**"

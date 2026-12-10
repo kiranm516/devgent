@@ -207,6 +207,10 @@ class Plan:
         self.sections = sections(self.body)
         self.tier = self.meta.get("tier")
         self.version = self.meta.get("plan_version")
+        # `mode: idea`: the driver agrees to an approach and slices, the work adapts as it is
+        # built, and the full plan is written and approved before review (the true-up)
+        self.mode = self.meta.get("mode", "").lower() or None
+        self.idea = self.mode == "idea"
         self.slices = self._slices()
         self.decisions = decisions(self.sections.get("decision list", ""))
 
@@ -248,6 +252,7 @@ class Log:
         self.slice_status = {}
         self.overrides = {}  # gate, or gate:S-nn for one slice -> "who: reason"
         self.reports = {}  # slice -> its latest one-line report
+        self.agreed = None  # idea mode: who agreed to the idea plan, and which version
         for line in lines[1:]:
             m = self.ENTRY.match(line)
             if not m:
@@ -265,12 +270,20 @@ class Log:
                 rm = re.match(r"(S-\d+): (\S.*)$", rest)
                 if rm:
                     self.reports[rm.group(1)] = rm.group(2)
+            elif kind == "agreed":
+                am = re.match(r"idea by (\S.*)$", rest)
+                if am:
+                    self.agreed = am.group(1)
 
     def active_slices(self):
         return [s for s, st in self.slice_status.items() if st == "started"]
 
     def awaiting_review(self):
         return [s for s, st in self.slice_status.items() if st == "awaiting-review"]
+
+    def work_left(self, plan):
+        """True while a slice of `plan` is not accepted yet."""
+        return any(self.slice_status.get(s) != "accepted" for s in plan.slices)
 
 
 class Ticket:
@@ -469,6 +482,8 @@ CORE_SECTIONS = (
     "design", "test matrix", "slices", "decision list",
 )
 TASK_NOTE_SECTIONS = ("goal", "files", "checks")
+# what an idea plan needs before the driver can agree to it; the core sections come at the true-up
+IDEA_SECTIONS = ("problem and outcome", "approach", "slices")
 # The classes of scenario a plan considers, with the words that name each in a scenario's
 # `Class` cell or on a `- Not applicable:` line. `other: <what>` is the way out for a change
 # these do not describe.
@@ -504,6 +519,24 @@ def check_front_matter(plan, ticket_id):
         errors.append("plan.md `ticket` (%s) does not match its folder (%s)" % (plan.meta["ticket"], ticket_id))
     if plan.tier and plan.tier not in ("T0", "T1", "T2"):
         errors.append("plan.md `tier` must be T0, T1 or T2")
+    if plan.mode and not plan.idea:
+        errors.append("plan.md `mode` must be `idea` or left out")
+    if plan.idea and plan.tier == "T0":
+        errors.append("plan.md is in idea mode at T0: an idea ticket is T1 or T2, and a T0 change needs no plan")
+    return errors
+
+
+def check_idea_structure(plan):
+    """What an idea plan still lacks before the driver can agree to it and building can start."""
+    errors = ["plan.md is missing a non-empty `## %s` section" % s.capitalize()
+              for s in IDEA_SECTIONS if not plan.sections.get(s)]
+    if errors:
+        return errors
+    if not plan.slices:
+        errors.append("Slices: no slice defined (`### S-01: goal`)")
+    for slice_id, paths in sorted(plan.slices.items()):
+        if not paths:
+            errors.append("Slice %s lists no allowed paths (`- Paths: `...``)" % slice_id)
     return errors
 
 

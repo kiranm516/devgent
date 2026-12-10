@@ -37,6 +37,12 @@ mode 2: it is guidance for the first fill, and every later session pays to read 
 If you have no objection, write "No objections." under the table. Five weak objections are worse
 than two real ones.
 
+An idea ticket (`mode: idea` in the plan's front matter) reaches you after its slices are built:
+the plan was trued up to describe the code. Challenge it against the code as well as the ticket:
+behaviour in the diff that no requirement states, a requirement the code does not meet, a test
+the matrix names that does not exist, and a choice made while building that a human should have
+made and that is missing from the decision list.
+
 ## Mode 2: diff review (after implementation)
 
 Get the diff with `git diff <base>...HEAD -- . ':!docs/agent-work'` and run the build's checks

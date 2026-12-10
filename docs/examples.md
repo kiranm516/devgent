@@ -731,6 +731,63 @@ diff. If a test shows the class is wrong, the fix is a separate ticket at the ti
 ./devgent submit    # asks, then pushes and opens the pull request with your `pr.labels`
 ```
 
+## 13. An idea, built before it is fully specified
+
+**Use it when** the team agreed to try something and the details will be found while building.
+
+```bash
+./devgent start IDEA-export --idea     # idea plan, tier T1
+cd ../orders.worktrees/IDEA-export
+./devgent go                           # starts the architect on the approach
+```
+
+**Ideate (driver, architect).** The architect asks one question at a time and offers
+approaches:
+
+```
+Q-01: Where should the export run?
+A. In the request: simple, but a large customer times out (OrderController.java:88 has a 30 s limit).
+B. As a background job with a download link: two more slices, no time limit.
+I would take A for now and keep the writer separate so B stays possible. Which one?
+```
+
+The driver picks A. The idea plan ends up as:
+
+```markdown
+## Approach
+Considered: in the request (A), background job (B). Chosen: A, by the driver, because the first
+users have under 5,000 orders. Fixed: the CSV writer is its own class, so B can reuse it.
+
+## Slices
+### S-01: CSV writer for orders
+- Paths: `src/main/java/com/example/orders/export/**`, `src/test/java/com/example/orders/export/**`
+- Exit check: `./gradlew test --tests '*OrderCsvWriterTest'` passes
+
+## Decide as we build
+- Column order and date format: settled in S-01, with the driver.
+- Whether cancelled orders are exported: before the endpoint slice.
+```
+
+```bash
+./devgent agree                        # the driver agrees; building can start
+./devgent go                           # S-01, then your read and accept
+```
+
+**Adapt (driver, architect).** After S-01 the driver decides cancelled orders are exported
+with a status column. The architect adds `S-02: export endpoint`, records the decision under
+`Approach`, raises `plan_version` to 2 and logs:
+
+```
+- 2026-12-10 adapt S-02: endpoint slice added; cancelled orders are exported with a status column (driver)
+```
+
+No new agreement is needed. `./devgent go` starts S-02.
+
+**True up (architect, reviewer, approver).** With S-02 accepted, `./devgent go` starts the
+architect on the true-up: the file becomes the full plan for what was built. Then the ticket
+follows [use case 2](#2-a-feature-start-to-merge-t1) from the plan challenge on: `./devgent
+submit`, the approver's `./devgent approve`, the diff review, `./devgent ready`.
+
 ## When a gate says no
 
 | Message contains | What it means | What to do |
