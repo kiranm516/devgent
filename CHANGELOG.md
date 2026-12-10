@@ -10,6 +10,20 @@ update never requires one unless this file says so.
 Settings: none required. A plan already in flight must name a class on every scenario row to
 pass `structure`: add a `Class` column to its scenario table (see "The ticket page" below).
 
+### Refining a story before the ticket
+
+- New agent `refiner` and skill `story-readiness`: check a story against a definition of ready
+  before any planning or code, with no ticket folder. The agent asks the driver one guided
+  question at a time, restates each answer as a statement the driver confirms, parks what nobody
+  present can answer as an open question with who can answer it, and saves the refined story, a
+  verdict and a draft for the tracker as `refinement-<id>.md` in the scratch folder. The verdict
+  is advice; no gate reads it. The agent never writes to the tracker.
+- New template `docs/agent-work/_templates/definition-of-ready.md`, the kit's default list. A
+  team's own list is `docs/definition-of-ready.md`; the onboarder asks about it.
+- The scout reads a refinement file when one exists and carries its open questions into the
+  triage report.
+- Settings: `models.refiner` is a new optional key.
+
 ### The CLI starts the agents
 
 - New: `./devgent go` carries a ticket forward until a person is needed. It runs each mechanical

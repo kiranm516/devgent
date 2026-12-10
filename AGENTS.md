@@ -7,7 +7,7 @@ review, human-approved diff. Hooks, CI and branch protection enforce it. If a ga
 stop and report it; never look for a way around it.
 
 The ticket path binds the kit's agents (scout, architect, implementer, reviewer, investigator,
-onboarder) and any change meant for a pull request. Other work needs no ticket: answering a
+onboarder, refiner) and any change meant for a pull request. Other work needs no ticket: answering a
 question, analysing the code, writing a report or an HTML page, trying something out you will not
 commit (put files nobody will commit in the scratch folder). The safety rules below (no approving, merging, force-pushing, deploying, override entries
 or credentials) apply to every agent.
@@ -23,7 +23,8 @@ or credentials) apply to every agent.
    stops: the driver creates the folder with `./devgent start <ticket-id> --tier T0|T1|T2`,
    which gives the ticket its own git worktree on a branch named after it. Work only inside
    that worktree; another ticket's worktree is another repository to you.
-   Two exceptions need no ticket: the investigator (a reported issue, written only in
+   Three exceptions need no ticket: the refiner (a story made clear before planning, written
+   only as its refinement in the scratch folder), the investigator (a reported issue, written only in
    `.investigations/<id>/`) and the onboarder (this repository's setup: the conventions file,
    `.github/devgent.yml`, CODEOWNERS, path-specific instructions, the repository's own skills and
    `docs/`, only while a person has opened onboarding with `./devgent onboard`).
@@ -31,9 +32,8 @@ or credentials) apply to every agent.
 ## Rules
 
 - **No code before an approved plan** (T1, T2). Approval is a human GitHub review on the draft PR.
-  An agent never approves, merges, force-pushes, deploys, or writes an `override` entry.
 - **One slice at a time.** When a slice is awaiting review, wait.
-- **Stay in your role.** scout: reads, and writes only its triage report in the scratch folder. architect: the ticket folder only. implementer: the
+- **Stay in your role.** scout: reads, and writes only its triage report in the scratch folder. refiner: the same, its refinement only. architect: the ticket folder only. implementer: the
   active slice's paths only. reviewer: `review.md` only.
 - **Never assume an unknown contract.** Record it as an open question with an owner. Link every
   finding to evidence (`path:line`).

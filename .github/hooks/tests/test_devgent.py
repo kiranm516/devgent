@@ -597,6 +597,14 @@ class RepoTest(unittest.TestCase):
         self.assertIn("role", self.pre("edit", {"path": "docs/agent-work/ABC-1/plan.md"}, agentName="acme:Reviewer"))
         self.assertIsNone(self.pre("edit", {"path": "docs/agent-work/ABC-1/plan.md"}, agentName="security-reviewer"))
 
+    def test_the_refiner_writes_only_in_the_scratch_folder_and_needs_no_ticket(self):
+        self.git("checkout", "-q", "-b", "no-ticket")
+        self.assertIsNone(self.pre("create", {"path": ".scratch/refinement-ORD-142.md"}, agentName="refiner"))
+        self.assertIn("role", self.pre("create", {"path": "docs/definition-of-ready.md"}, agentName="refiner"))
+        self.assertIn("role", self.pre("create", {"path": self.SRC}, agentName="refiner"))
+        self.ticket()
+        self.assertIn("role", self.pre("edit", {"path": "docs/agent-work/ABC-1/plan.md"}, agentName="refiner"))
+
     def test_only_the_kit_agents_follow_the_ticket_workflow(self):
         """The main session and a repository's own agents may explore and write reports; the
         safety checks still apply to them."""
@@ -616,7 +624,7 @@ class RepoTest(unittest.TestCase):
         args = {"path": "docs/agent-work/ABC-1/log.md", "new_str": "- 2026-11-13 slice S-01 accepted"}
         self.assertIn("written by a human", self.pre("edit", args, agentName=None))
         # every kit agent is held to it, including one started at the top level with DEVGENT_ROLE
-        for agent in ("scout", "architect", "implementer", "reviewer", "investigator", "onboarder"):
+        for agent in config.ROLES:
             self.assertIsNotNone(self.pre("create", {"path": self.SRC}, agentName=agent), agent)
             self.assertIn("outside-repo", self.pre("create", {"path": outside}, agentName=agent), agent)
         os.environ["DEVGENT_ROLE"] = "implementer"
@@ -2275,9 +2283,10 @@ class InstallTest(unittest.TestCase):
     def test_every_skill_an_agent_names_ships_with_the_kit(self):
         install.install(self.target, REPO)
         named = set()
-        for agent in ("scout", "architect", "implementer", "reviewer"):
+        for agent in ("scout", "architect", "implementer", "reviewer", "refiner"):
             named |= set(re.findall(r"`([a-z-]+)` skill", self.read(".github/agents/%s.agent.md" % agent)))
         self.assertIn("minimal-change", named)
+        self.assertIn("story-readiness", named)
         for skill in named:
             self.assertIn(".github/skills/%s" % skill, install.KIT_OWNED)
             self.assertIn("name: %s\n" % skill, self.read(".github/skills/%s/SKILL.md" % skill))

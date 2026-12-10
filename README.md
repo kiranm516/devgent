@@ -152,17 +152,18 @@ It exits non-zero when there is a problem, so it can run in a setup script. Bran
 
 | | Files | On update |
 | --- | --- | --- |
-| **Shared** (the kit) | `devgent`, `devgent.cmd`, `.github/hooks/devgent.json`, `.github/hooks/devgent/`, the six agents in `.github/agents/`, the six skills in `.github/skills/`, `.github/workflows/agent-gates.yml`, `docs/agent-work/_templates/` (it holds the conventions template too), `AGENTS.md` | Replaced. Do not edit them in a service repository; change them here. |
+| **Shared** (the kit) | `devgent`, `devgent.cmd`, `.github/hooks/devgent.json`, `.github/hooks/devgent/`, the seven agents in `.github/agents/`, the seven skills in `.github/skills/`, `.github/workflows/agent-gates.yml`, `docs/agent-work/_templates/` (it holds the conventions template too), `AGENTS.md` | Replaced. Do not edit them in a service repository; change them here. |
 | **Yours** (per repository) | `.github/devgent.yml` (slice cap, WIP limits, tier path rules, worktree location, scratch folder, AI trailer, pull request labels, models, ticket source), `.github/copilot-instructions.md` (conventions), `.github/CODEOWNERS` | Created on first install, then never touched |
+| **Yours** (optional) | `docs/definition-of-ready.md`, what your team holds a story to before planning it. Copied from `docs/agent-work/_templates/definition-of-ready.md` by you or the onboarder; without it the refiner uses the kit's list | Never touched |
 | **Yours** (per ticket) | `docs/agent-work/<ticket-id>/` | Never touched |
 | **Yours** (per investigation, local only) | `.investigations/<id>/` | Never touched, never committed |
 | **Yours** (local only) | `.devgent-backup/`, copies `./devgent onboard` made of your conventions file | Never touched, never committed; delete it once onboarding is merged |
 
-Your own agents, skills and workflows next to the kit's are left alone. The kit's six skill folders and `docs/agent-work/_templates/` belong to it whole: if you add a file inside one, install and update stop and list it instead of deleting it.
+Your own agents, skills and workflows next to the kit's are left alone. The kit's seven skill folders and `docs/agent-work/_templates/` belong to it whole: if you add a file inside one, install and update stop and list it instead of deleting it.
 
 ## Writing your own skill
 
-The kit ships six skills as a baseline, not a complete set. Add your team's own in
+The kit ships seven skills as a baseline, not a complete set. Add your team's own in
 `.github/skills/<name>/SKILL.md`, next to the kit's. Each kit skill is an example of one kind:
 
 | Kind | Example | Shape |
@@ -495,6 +496,49 @@ cd ../orders.worktrees/ORD-142 && copilot     # one agent session per ticket
 - **Shared state.** The approval cache, the audit log and `view` pages live in the main checkout's `.git/devgent/`, shared by every worktree. The hook judges each write by the worktree it runs in; another ticket's worktree is outside the repository to it.
 - **Cleaning up.** After `DONE`, `./devgent status` prints the `git worktree remove` command. The branch stays until you delete it.
 
+## Refining a story
+
+A story is often not ready when the sprint starts: it depends on another team's API that is
+still being agreed, or it is an idea whose details nobody has written down. The **refiner** agent
+gets it clear before anyone plans or codes. It needs no ticket folder and no `./devgent start`,
+so it fits a refinement meeting as well as the first hour of a ticket.
+
+```
+Use the refiner agent on ORD-142
+```
+
+With `tracker.source: manual`, paste the story after the prompt. A story with no tracker id yet
+gets a short name from you (`IDEA-export-csv`).
+
+1. **Check.** It reads the story against your definition of ready and tells you what is clear,
+   what is not, and how many questions it has.
+2. **Ask.** One question at a time, the most blocking first. Each says why it is asked (the
+   story's words, or the code at `path:line`), offers two to four options with what each means,
+   and accepts "don't know" or a name.
+3. **Restate.** It turns your answer into one statement a tester could check and shows it:
+   "I will record: ... Confirm, or correct it." Only what you confirm is recorded.
+4. **Park.** A question nobody in the room can answer becomes an open question, with who can
+   answer and what it blocks. It is never filled in with a guess.
+5. **Finish.** It saves `.scratch/refinement-ORD-142.md`: a verdict, the refined story
+   (acceptance criteria, out of scope, dependencies with their contract status, what an idea
+   story leaves open on purpose), the answers, the open questions, and a draft for the tracker.
+
+The verdict is `ready`, `ready with assumptions` or `needs refinement`. It is advice: no gate
+reads it and nothing is refused. The refiner posts nothing; you paste the draft into the story
+and send the questions to the people named. Run it again when answers arrive: it continues from
+the file and does not ask again what is recorded.
+
+The scratch folder is local and not committed, so the tracker is where a refined story lives
+between refinement and the ticket. When the ticket starts on the same machine, the scout also
+reads the refinement file and carries its open questions into the triage report.
+
+**Your definition of ready.** The kit's list is
+`docs/agent-work/_templates/definition-of-ready.md`: outcome, functional scope, out of scope,
+refusals and failures, API contract, data, dependencies, limits, no vague wording, no open
+questions. To change it, copy it to `docs/definition-of-ready.md` and edit the copy, or let the
+onboarder ask you about each line during onboarding. Without your own file the refiner uses the
+kit's list and says so.
+
 ## Investigating a reported issue
 
 Not every report needs a code change first. When someone reports an error and the logs are the
@@ -588,7 +632,7 @@ investigation.
 | The diff was reviewed, the code has not changed since, and no finding is left standing (T1, T2) | | `review`: `review.md` names the reviewed commit and carries a review brief; in the latest round no blocker or major finding is unfixed and no `decide` finding undecided; no more than `review.max_fix_rounds` fix rounds. Checked once the PR is no longer a draft or the state is `IN_REVIEW`; skipped before that. |
 | Force push, push to the default branch, merge, approve, deploy, publish, production hosts (the committed ones count even if removed locally), credential files, opening onboarding | `dangerous-action` | Branch protection |
 | Role limits per agent | `role`, when the CLI reports the agent | |
-| Who the local hook gates | The `ticket`, `plan-approval`, `tier-floor`, `slice-paths`, `role` and onboarding checks, and the refusal to write outside the repository, apply to the kit's six agents only (named by the CLI, or by `DEVGENT_ROLE` for a top-level session). Copilot's default agent and your own agents may explore and write reports anywhere, not only in the scratch folder; `dangerous-action`, credential files, `.git`, raw logs and human-only `log.md` entries still apply to them | Every gate, whoever wrote the change |
+| Who the local hook gates | The `ticket`, `plan-approval`, `tier-floor`, `slice-paths`, `role` and onboarding checks, and the refusal to write outside the repository, apply to the kit's seven agents only (named by the CLI, or by `DEVGENT_ROLE` for a top-level session). Copilot's default agent and your own agents may explore and write reports anywhere, not only in the scratch folder; `dangerous-action`, credential files, `.git`, raw logs and human-only `log.md` entries still apply to them | Every gate, whoever wrote the change |
 | Audit trail | `.git/devgent/audit.jsonl`: ticket, plan version, role, tool, changed files; never prompts, commands or file content | |
 
 ### Overrides
@@ -622,6 +666,7 @@ Only a human sets an override. Each names one gate and a reason, and is reviewed
 - **Not machine-checked:** one plan awaiting approval per driver, that the tests a plan names exist in the diff, and breaking API changes (pass `--breaking-api-change` to `devgent check` in the workflow file, from your own detector).
 - **Investigations.** Redaction is by pattern: it misses names, addresses and anything it has no pattern for. The hook keeps agents out of `raw/` by the direct routes only; a repository-wide search may still reach it if the search tool ignores `.git/info/exclude`. Each export is read into memory (300 MB cap per file). The DQL templates follow Dynatrace's documentation but field names vary by tenant. MCP mode is untested.
 - **Onboarding.** The onboarder's own write limit relies on the CLI reporting its name, so it holds when the onboarder runs as a subagent; the onboarding window does not rely on it. The window governs the kit's agents: while it is open they may write the setup files, so keep it short and close it with `--done`. The main session may write them at any time, like any file. The onboarder's questions and split proposal are prompts, not checks: review the diff. Untested on a real team repository.
+- **Refining.** The refiner's questions, its restating and its verdict are prompts, not checks: read the refinement before you paste it. Its write limit relies on the CLI reporting its name, like the scout's. It reads only the story itself, not its comments or linked issues. Untested on a real story.
 - **Replaying past tickets.** `eval/devgent-eval` is a baseline: one run per case, a model as judge that has not been checked against human grading, and nobody answering the agents' questions. Its default agent command has not been run against a real Copilot CLI. See [eval/README.md](eval/README.md).
 - **Not built:** dynamic workflows, telemetry export, billed token or cost metrics, calibration exercises.
 

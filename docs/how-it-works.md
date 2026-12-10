@@ -40,7 +40,10 @@ A fifth agent, the investigator, works outside tickets: it finds the cause of a 
 from logs and code, writes only in its investigation folder and changes no code
 ([example 10](examples.md#10-investigating-a-reported-issue)). A sixth, the onboarder, sets up a
 repository once: it fills the conventions and settings from the code and asks about the rest
-([Onboarding](../README.md#onboarding)).
+([Onboarding](../README.md#onboarding)). A seventh, the refiner, works before a ticket starts: it
+checks a story against the team's definition of ready, asks the driver one question at a time and
+records each answer as a statement the driver confirmed
+([Refining a story](../README.md#refining-a-story)).
 
 ## 3. What enforces it
 

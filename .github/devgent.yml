@@ -77,6 +77,7 @@ models:
   reviewer:
   investigator:
   onboarder:
+  refiner:
 
 # Where the scout gets the ticket from.
 # manual: the driver pastes the ticket text into the prompt.

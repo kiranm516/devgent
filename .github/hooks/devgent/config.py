@@ -29,7 +29,7 @@ DEFAULTS = {
 LOG_SOURCES = ("manual", "dynatrace-mcp")
 TICKET_SOURCES = ("manual", "atlassian-mcp")
 # The kit's agents: the names `models` may set a model for.
-ROLES = ("scout", "architect", "implementer", "reviewer", "investigator", "onboarder")
+ROLES = ("scout", "architect", "implementer", "reviewer", "investigator", "onboarder", "refiner")
 CORRELATION_KEYS = ("name", "field", "pattern", "header", "example")
 # Every key the kit reads; None means the value is not a map with fixed keys.
 KNOWN = {

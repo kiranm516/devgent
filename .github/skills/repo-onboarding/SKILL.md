@@ -27,6 +27,7 @@ values are written without asking. Everything else is a question to the driver.
 | `slice.production_paths` | module layout (`*/src/main/**`, generated sources) | generated code should not count |
 | `tier_rules` | where security config, migrations, k8s/helm, clients actually live | changing a rule is a team decision: propose, ask |
 | Production hosts, Dynatrace environments, CODEOWNERS | not in code | always ask; never invent |
+| Definition of ready (`docs/definition-of-ready.md`) | CONTRIBUTING, a team wiki page the driver pastes, the tracker's story template | a team decision: show the kit's list (`docs/agent-work/_templates/definition-of-ready.md`) and ask, check by check, what the team holds a story to and what it adds. Write the file only from the answers; a team that does not want its own keeps the kit's list by having none |
 
 Read files, not whole trees: search for the markers above and open what they point to. Skip
 `build/`, `target/`, `node_modules/` and generated sources.
