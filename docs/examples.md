@@ -437,6 +437,28 @@ The `structure` gate fails while a blocking question is open. When the answer ar
 status to `answered` with its source, or the approver writes `risk-accepted`, and move on with
 `./devgent state PLANNING`.
 
+**When the other team's API is not ready** the ticket need not wait. The architect plans what
+this service can finish now behind a feature flag that stays off: its own interface, a stub
+behind it, and a scenario for the flag being off. The real client and switching the flag on are
+a follow-up ticket, started once the contract is agreed. The question is then not blocking:
+
+```markdown
+## External dependencies
+
+| ID | Provider | What we need | Contract status | Source and date | Feature flag | Waits for it |
+| --- | --- | --- | --- | --- | --- | --- |
+| X-01 | Shipping API | delivery estimate by postcode | draft | Priya, refinement 2026-12-10 | `orders.delivery-estimate` (off) | the Shipping client and enabling the flag: ORD-155 |
+
+## Open questions
+
+| ID | Question | Owner | Blocking | Answer source | Status |
+| --- | --- | --- | --- | --- | --- |
+| Q-02 | Which error does Shipping return for an unknown postcode? | Priya (shipping) | no (ORD-155) | | open |
+```
+
+The [refiner](../README.md#refining-a-story) records the dependency, its contract status and
+the contact before the ticket starts.
+
 ## 8. Picking a ticket up again
 
 **Use it when** you, a colleague or a new agent session comes back to a ticket.

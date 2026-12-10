@@ -59,7 +59,8 @@ T1 and T2: fill the seven core sections of `plan.md`.
 
 Add a conditional section only when its trigger applies: Data and migration (schema or stored data
 changes), Reliability and operations (new outbound call or asynchronous flow), Security and privacy
-(auth behaviour or sensitive data), Alternatives (always for T2), Open questions (anything
+(auth behaviour or sensitive data), Alternatives (always for T2), External dependencies (another
+team's API, event or decision; see below), Open questions (anything
 unresolved, with owner and whether it blocks). Use the `spring-rest-api-design` skill for API work.
 
 Delete each HTML comment in `plan.md` once you have filled the section under it, and the
@@ -80,6 +81,24 @@ read, from the same sections: do not write a separate summary for them.
 Record an unknown as an open question with an owner. Never invent a contract, a field, an error
 code or another team's behaviour. If a blocking question is open, set the state to `BLOCKED` in
 `log.md` and name the question and its owner.
+
+## Waiting on another team
+
+When the ticket needs another team's API that is not ready, do not block the whole ticket on it.
+Plan what this service can finish now, behind a feature flag that stays off:
+
+- The code calls an interface of this service's own. The slices build that interface, a stub
+  behind it and everything on this side, with tests against the stub. Use the feature-flag
+  mechanism the service already has (cite it); if it has none, that is a decision (`D-nn`).
+- Write a scenario for the flag being off: what a caller sees until the dependency is live.
+- The real client and switching the flag on are a follow-up ticket, started when the contract is
+  agreed. Name it under `Out of scope` and in the `Waits for it` column. Never plan a slice this
+  ticket cannot finish: a ticket goes to review only when every slice is accepted.
+- Fill `## External dependencies` from what the driver or the refinement gives you, with source
+  and date. A draft contract is a draft: plan against this service's interface, not the other
+  team's field names, and never copy an unconfirmed field or error code into a requirement.
+- A question that matters only to the follow-up ticket is `Blocking: no`, with that ticket named.
+  `Blocking: yes` is for a question without which this ticket's own scope cannot be planned.
 
 ## Plan challenge and approval
 

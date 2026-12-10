@@ -119,6 +119,13 @@ letter: the tracker comment, or the person and the date. Copy this block per dec
 ## Alternatives
 (required for T2) at least one real alternative and why it lost
 
+## External dependencies
+(another team's API, event or decision this ticket needs) Contract status is one of: none,
+draft, agreed, live. Say what is built now behind which feature flag, and what waits.
+
+| ID | Provider | What we need | Contract status | Source and date | Feature flag | Waits for it |
+| --- | --- | --- | --- | --- | --- | --- |
+
 ## Open questions
 (anything unresolved) Status is one of: open, answered, risk-accepted
 

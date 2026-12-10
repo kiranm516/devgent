@@ -22,6 +22,11 @@ pass `structure`: add a `Class` column to its scenario table (see "The ticket pa
   team's own list is `docs/definition-of-ready.md`; the onboarder asks about it.
 - The scout reads a refinement file when one exists and carries its open questions into the
   triage report.
+- Stories that wait on another team's API: the architect plans what this service can finish now
+  behind a feature flag that stays off (its own interface, a stub, a flag-off scenario) and
+  leaves the real client and enabling the flag to a follow-up ticket. The plan template gains a
+  conditional `## External dependencies` section (provider, contract status, source and date,
+  feature flag, what waits). No gate reads it.
 - Settings: `models.refiner` is a new optional key.
 
 ### The CLI starts the agents

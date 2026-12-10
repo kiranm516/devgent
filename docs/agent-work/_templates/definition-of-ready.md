@@ -17,7 +17,7 @@ Delete this comment in your copy.
 | Refusals and failures | for each that can happen, it says what the caller sees: invalid input, not allowed, not found, a downstream system failing, the same request twice |
 | API contract | for a new or changed endpoint: who may call it, the request and response fields, and which of them are required |
 | Data | new or changed stored fields are named, and it says what happens to existing records |
-| Dependencies | each other team's API, event or decision is named with its contract status (none, draft, agreed, live), a contact, and what can be built without it |
+| Dependencies | each other team's API, event or decision is named with its contract status (none, draft, agreed, live), a contact, what can be built without it, and whether that part ships behind a feature flag until the dependency is live |
 | Limits | volume, response time, audit or sensitive-data constraints are stated as numbers or rules where they matter |
 | No vague wording | no "fast", "appropriate", "etc.", "as needed": each is replaced by a rule or a number |
 | No open questions | none is open, or each has someone who can answer and says what it blocks |
