@@ -9,8 +9,8 @@ This repository is the kit. You install it into each service repository and upda
 
 ![The six steps of a ticket, who acts in each, and the gate on each](docs/diagrams/overview.svg)
 
-[How it works](docs/how-it-works.md) has two more diagrams (who does what, and what enforces it)
-and the ideas the kit is built on.
+[How it works](docs/how-it-works.md) has four more diagrams (who does what, what enforces it,
+idea mode, and refining a story) and the ideas the kit is built on.
 
 - [Install](#install)
 - [Onboarding](#onboarding): fill the conventions and settings from your code, with your existing file kept
@@ -18,8 +18,10 @@ and the ideas the kit is built on.
 - [Doctor](#doctor)
 - [What is shared and what is yours](#what-is-shared-and-what-is-yours)
 - [Writing your own skill](#writing-your-own-skill)
-- [How it works](docs/how-it-works.md): three diagrams and the main ideas
+- [How it works](docs/how-it-works.md): five diagrams and the main ideas
 - [Using it](#using-it)
+- [Idea mode](#idea-mode): agree to an approach, build, and write the full plan before review
+- [Refining a story](#refining-a-story): make a story clear before anyone plans or codes
 - [Investigating a reported issue](#investigating-a-reported-issue): logs in, root cause out, no code change
 - [Examples](docs/examples.md): worked use cases, from a small fix to a T2 migration
 - [Gates](#gates)
@@ -41,11 +43,12 @@ do in this repository. Work through that list; `./devgent doctor` re-checks it a
 Typically it is:
 
 1. **Conventions and settings**: run `./devgent onboard`, then in Copilot CLI `Use the onboarder agent to onboard this repository`. See [Onboarding](#onboarding). You can also fill in the TODOs in `.github/copilot-instructions.md` by hand.
-2. **Path rules**: adjust `tier_rules` and `slice.production_paths` in `.github/devgent.yml` to the repository's layout. Set `worktrees.dir` there if ticket worktrees should live somewhere other than next to the checkout.
+2. **Path rules**: adjust `tier_rules` and `slice.production_paths` in `.github/devgent.yml` to the repository's layout. `plan_first: true` on a rule keeps its files out of [idea mode](#idea-mode). Set `worktrees.dir` there if ticket worktrees should live somewhere other than next to the checkout.
 3. **Owners**: replace the placeholders in `.github/CODEOWNERS` and uncomment the rules.
 4. **Merge**: commit, open a pull request and merge it. The `gates` check fails on this first PR because it carries no ticket folder, so merge it before step 5.
 5. **Branch protection** on the default branch (repository admin): require a pull request with one approving review, dismiss stale approvals on new commits (or an equivalent: require approval of the last push, or a ruleset's extra approval for unattributed changes), require the `gates` status check, block force pushes. An org rule that requires other workflows to pass does not stand in for `gates`.
-6. **Investigations** (optional, for diagnosing reported issues from logs): in `.github/devgent.yml` set `investigation.correlation` (how your request id appears in the logs), `investigation.app_packages` (your base package) and, if your plain-text logs carry no zone, `investigation.timezone`. Fill the `## Observability` section of `.github/copilot-instructions.md`. `doctor` lists what is still unset under "Investigations (optional)". Nothing to do on GitHub. See [Investigating a reported issue](#investigating-a-reported-issue).
+6. **Definition of ready** (optional): copy `docs/agent-work/_templates/definition-of-ready.md` to `docs/definition-of-ready.md` and make it your team's list, or let the onboarder ask you about it. See [Refining a story](#refining-a-story).
+7. **Investigations** (optional, for diagnosing reported issues from logs): in `.github/devgent.yml` set `investigation.correlation` (how your request id appears in the logs), `investigation.app_packages` (your base package) and, if your plain-text logs carry no zone, `investigation.timezone`. Fill the `## Observability` section of `.github/copilot-instructions.md`. `doctor` lists what is still unset under "Investigations (optional)". Nothing to do on GitHub. See [Investigating a reported issue](#investigating-a-reported-issue).
 
 The installer never destroys what is already there. An existing `AGENTS.md` or `CODEOWNERS` (in any of GitHub's three locations) is kept, and it tells you what to merge in. If one of the kit's own paths already holds a different file, it stops and lists the files; `--force` lets the kit replace them.
 
@@ -194,7 +197,19 @@ linters, and one-line conventions go in `.github/copilot-instructions.md`.
 
 Everything goes through `./devgent` (`devgent` on Windows). When in doubt, run `./devgent status`:
 it shows where the ticket stands and the next command to run. [docs/examples.md](docs/examples.md)
-walks through twelve use cases with a complete sample plan.
+walks through thirteen use cases with a complete sample plan.
+
+**Which route.** Not every piece of work takes the same one:
+
+| You have | Do this |
+| --- | --- |
+| A story that is vague, half-specified or waiting on another team | Refine it first: `Use the refiner agent on <id>` ([Refining a story](#refining-a-story)). No ticket folder needed |
+| A story that is clear | `./devgent go <id>`: triage, plan, approval, slices, review (the table below) |
+| A small fix, or tests for existing code | The same command; the scout proposes T0 and a short task note replaces the plan |
+| A story that needs another team's API that is not ready | A normal ticket for the part you can finish, behind a feature flag that stays off; the real client and enabling the flag are a follow-up ticket ([use case 7](docs/examples.md#7-waiting-on-another-team)) |
+| An idea whose details will be found while building | `./devgent start <id> --idea` ([Idea mode](#idea-mode)) |
+| Something to try and throw away | No ticket: work in the scratch folder or on a branch you will not open a pull request from |
+| A reported error to diagnose | `./devgent investigate` ([Investigating a reported issue](#investigating-a-reported-issue)) |
 
 **Finding your way.** `./devgent` alone shows where you are (the ticket, its state and
 progress, or the tickets checked out in other worktrees) and every command grouped by task.
@@ -276,6 +291,7 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 | `./devgent stats [--all] [--since <date>] [--csv]` | How long the ticket took, phase by phase, from the times in `log.md`. See [Ticket stats](#ticket-stats) |
 | `./devgent go [<ticket-id>] [--print]` | Carries the ticket forward until a person is needed: runs each step `next` would, starts the agent whose turn it is with `launch.command`, and asks before accepting each slice. With a ticket id that has no folder yet it starts the scout on triage. `--print` shows the agent command and runs nothing |
 | `./devgent start <id> [--paths <files>] [--tier T0\|T1\|T2] [--idea]` | Creates a git worktree for the ticket next to the main checkout, on a branch named after the ticket, with the ticket folder from the templates. With the scout's report saved (`<scratch>/triage-<id>.md`) it needs no option: the tier is the higher of the scout's proposal and the path floor for the files it lists, and the report goes under `## Triage` in the plan. Without a report, the tier is the path floor for `--paths`, or `--tier` when that is higher. Joining a ticket that exists needs none of these. `--path <dir>` puts the worktree elsewhere; `--here` switches the current checkout to the new branch instead. `--idea` starts an idea ticket ([Idea mode](#idea-mode)) |
+| `./devgent agree` | Idea mode only: records the driver's agreement to the idea plan in `log.md`, so the first slice can start. Refuses a plan without an approach or slices, and a ticket that is not in idea mode. See [Idea mode](#idea-mode) |
 | `./devgent submit` | Commits what changed in the ticket folder (nothing else), runs the gates and shows them, then asks before it pushes the branch and opens the pull request (a draft for T1 and T2, with your `pr.labels`) or, if there is one, rewrites its description from the ticket. Failing gates do not stop it: before approval the answers are expected to be open |
 | `./devgent approve` | The approver's step: asks for an answer to each open decision and a disposition for each objection, commits them, then asks before it pushes and submits an approving review. Stops without approving while any is left open. GitHub does not let the PR's author approve it |
 | `./devgent ready` | Commits the ticket folder, runs the gates as CI does for a PR that is ready and shows them, then asks before it pushes, rewrites the PR description and marks the PR ready for review. Failing gates do not stop it: the question says they fail, and CI will fail the PR the same way |
@@ -292,10 +308,10 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 | `./devgent context [--base <ref>]` | Instruction text every request carries, per agent, in characters and estimated tokens; `--base` compares with another commit |
 
 - The branch name must contain the ticket id (or set `DEVGENT_TICKET`).
-- Any change to `plan.md` cancels its approval, answers included: commit the answers first, then approve.
+- Any change to `plan.md` cancels its approval, answers included: commit the answers first, then approve. In [idea mode](#idea-mode) the plan may change freely until it is trued up; from its approval on, the same rule holds.
 - A T0 ticket carries only a short task note in `plan.md`. The driver approves it and normal PR review covers the diff.
 - Test code (`slice.test_paths`) sets no tier floor and does not count toward the slice cap, so adding tests to existing code is a T0 ticket whatever package it is in; deleting a test file (renaming or moving one counts) still takes the tier of its path ([use case 12](docs/examples.md#12-tests-for-existing-code-t0)).
-- Agents may run `status`, `check`, `tier`, `view`, `share`, `context` and `slice review`. Starting a slice is the driver's step. The hook blocks agents from `go`, `next`, `submit`, `approve`, `ready`, `override`, `answer`, `dispose`, `slice accept`, `slice start --reopen`, `update`, `install` and `models`.
+- Agents may run `status`, `check`, `tier`, `view`, `share`, `context` and `slice review`. Starting a slice is the driver's step. The hook blocks agents from `go`, `next`, `submit`, `approve`, `agree`, `ready`, `override`, `answer`, `dispose`, `slice accept`, `slice start --reopen`, `update`, `install` and `models`.
 - A decision is a `### D-01: question` block in `plan.md` with lettered options, a recommendation and its rationale. CI needs at least two options, a recommendation and the answer.
 
 ### The ticket page
@@ -390,7 +406,8 @@ ORD-142  T1  IN_REVIEW   2 of 2 slices accepted   driver: Ana
 with the time (UTC). `--all` prints one row per ticket, for every ticket folder in the checkout
 (merged tickets included) and every ticket in another worktree, with the driver and a median of
 the finished phases; `--since 2026-12-01` keeps the tickets started on or after that date, and
-`--csv` prints the same rows for a spreadsheet, durations in minutes.
+`--csv` prints the same rows for a spreadsheet, durations in minutes. Idea tickets are marked and
+timed a little differently: see [Idea mode](#idea-mode).
 
 - **Ticket to pull request** runs from `./devgent start` to `./devgent ready` (for T0, to
   `./devgent submit`). It is the turnaround the workflow can shorten; the diff approval after it
@@ -502,6 +519,8 @@ Some work cannot be planned in full before it starts: the details are found whil
 Idea mode keeps such a ticket on the path, so it can merge, but moves the full plan from before
 the code to before the review.
 
+![The six steps of an idea ticket: ideate, agree, build, true up, approve the plan, review and approve the diff](docs/diagrams/idea-mode.svg)
+
 ```bash
 ./devgent start IDEA-export --idea     # any id; the tier starts at T1 unless --tier or --paths say more
 ./devgent go                           # the architect works out the approach with you
@@ -557,6 +576,8 @@ A story is often not ready when the sprint starts: it depends on another team's 
 still being agreed, or it is an idea whose details nobody has written down. The **refiner** agent
 gets it clear before anyone plans or codes. It needs no ticket folder and no `./devgent start`,
 so it fits a refinement meeting as well as the first hour of a ticket.
+
+![Refining a story: check it against the definition of ready, ask, answer, restate and confirm, until the refined story is saved](docs/diagrams/refining.svg)
 
 ```
 Use the refiner agent on ORD-142
@@ -679,11 +700,11 @@ investigation.
 | Rule | Local hook | CI |
 | --- | --- | --- |
 | Source edits need a ticket (setup files are exempt while a person has onboarding open) | `ticket` | `ticket`: the PR adds exactly one ticket folder with its `plan.md`; an old ticket's folder cannot be reused |
-| No source edits before plan approval (T1, T2) | `plan-approval`: asks GitHub for an approving review on a commit whose `plan.md` matches the current one | Branch protection |
+| No source edits before plan approval (T1, T2) | `plan-approval`: asks GitHub for an approving review on a commit whose `plan.md` matches the current one. In [idea mode](#idea-mode): the driver's `agreed idea` entry in `log.md` instead, except for files under a `plan_first` tier rule, which still need the approving review | Branch protection |
 | Tier floor from path rules; a tier is never lowered without a human override | `tier-floor`, per file written | `tier-floor`, on the final diff, including deleted files |
 | Writes stay inside the one active slice | `slice-paths` | `slice-paths`, per commit, from the `Slice:` trailer |
 | Slice size cap | | `slice-size`: net changed production lines per slice, across its commits |
-| Decisions carry options and a recommendation and are answered, objections dispositioned, plan complete, every requirement in a scenario, a test and a slice, every scenario naming its class | | `structure` |
+| Decisions carry options and a recommendation and are answered, objections dispositioned, plan complete, every requirement in a scenario, a test and a slice, every scenario naming its class | | `structure`. In idea mode, until the state is `IN_REVIEW` or the pull request is ready: only that the idea plan has its problem, approach and slices with paths |
 | The diff was reviewed, the code has not changed since, and no finding is left standing (T1, T2) | | `review`: `review.md` names the reviewed commit and carries a review brief; in the latest round no blocker or major finding is unfixed and no `decide` finding undecided; no more than `review.max_fix_rounds` fix rounds. Checked once the PR is no longer a draft or the state is `IN_REVIEW`; skipped before that. |
 | Force push, push to the default branch, merge, approve, deploy, publish, production hosts (the committed ones count even if removed locally), credential files, opening onboarding | `dangerous-action` | Branch protection |
 | Role limits per agent | `role`, when the CLI reports the agent | |

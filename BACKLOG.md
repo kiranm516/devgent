@@ -82,6 +82,19 @@ says what it is, why it waits, and what would bring it back. The implemented one
 - Enforcing the AI trailer. It is an instruction to the agents today; `slice review` could refuse
   a slice commit without it. Waits on whether hand-written fix commits inside a slice are wanted.
 
+- Answering an open question without touching the plan, and a slice that waits on one. Proposed
+  in December 2026 for stories that depend on another team: `./devgent answer Q-01` would log
+  the answer so the approval stands, `- Waits on: Q-01` on a slice, and `next` would skip it.
+  Set aside because teams ship the finished part behind a feature flag and take the rest in a
+  follow-up ticket, which needs no code. Bring back if blocking questions keep cancelling
+  approvals when their answers arrive.
+- The scout and the refiner reading tracker comments and linked issues. Late details from other
+  teams arrive there; today a person relays them. The maintainer: not for now.
+- Showing the refiner's verdict in `./devgent start` and `go`, before "Start from it?". The
+  verdict is in the refinement file only.
+- Idea mode in CI: that code came after the agreement, and the `plan_first` rules. Both are
+  checked by the hook alone. Bring back once the mode has been used on real tickets.
+
 ## Dropped
 
 - **Reviewer pass per slice for T2 (P-26).** Reopening a slice for a fix round removed most of

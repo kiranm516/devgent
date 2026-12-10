@@ -17,6 +17,7 @@ which command moves the ticket on. The service, ticket ids and class names are m
 - [10. Investigating a reported issue](#10-investigating-a-reported-issue)
 - [11. Onboarding a repository that has its own conventions](#11-onboarding-a-repository-that-has-its-own-conventions)
 - [12. Tests for existing code (T0)](#12-tests-for-existing-code-t0)
+- [13. An idea, built before it is fully specified](#13-an-idea-built-before-it-is-fully-specified)
 - [When a gate says no](#when-a-gate-says-no)
 
 ## The short version
@@ -41,6 +42,11 @@ When you are lost:
 ./devgent stats          # how long each phase took
 ./devgent help submit    # one command, with examples
 ```
+
+Two things sit beside that flow. A story that is not clear yet is refined first, with no ticket
+folder: `Use the refiner agent on ORD-142` ([Refining a story](../README.md#refining-a-story)).
+An idea whose details will be found while building starts with `./devgent start <id> --idea`
+and is planned in full before review, not before the code ([use case 13](#13-an-idea-built-before-it-is-fully-specified)).
 
 The use cases below show the same flow step by step, with the single commands `go` runs for you.
 Each of them still works on its own.
@@ -794,8 +800,10 @@ submit`, the approver's `./devgent approve`, the diff review, `./devgent ready`.
 | --- | --- | --- |
 | `ticket` | A source edit in a checkout with no ticket folder | `./devgent go <id>` or `./devgent start <id>`, then work inside the worktree it creates |
 | `plan-approval` | No approving review covers the current `plan.md` | `./devgent submit`, then ask the approver (`./devgent approve`). If you edited the plan after approval, it needs approving again. |
+| `plan-approval`, "before the driver agrees to the idea plan" | An idea ticket nobody has agreed to yet | The driver reads `plan.md` and runs `./devgent agree`; agents cannot |
+| `plan-approval`, "idea mode does not cover" | A slice of an idea ticket needs a file under a plan-first tier rule (CI and deployment, the workflow's own gates) | True the plan up now and get it approved (`./devgent submit`, `./devgent approve`), or move that file to a ticket of its own |
 | `slice-paths` | A write outside the active slice's `Paths` | Wrong slice, or the plan missed a file: see [use case 5](#5-the-plan-turns-out-to-be-wrong) |
-| `tier-floor` | The files touched need a higher tier than the plan declares | Raise the tier in `plan.md` and plan to that tier |
+| `tier-floor` | The files touched need a higher tier than the plan declares | Raise the tier in `plan.md` and plan to that tier. In idea mode the architect raises it and the work goes on; what the tier adds is due at the true-up |
 | `slice-size` | A slice changed more production lines than the cap | Split the slice in the plan |
 | `structure` | The plan or the review is incomplete | `./devgent status` names the first item and `./devgent check` lists them all once the folder is committed; `./devgent view` shows the ones that need a human |
 | `review` | The diff was not reviewed, the code changed after the review, a blocker or major finding is not fixed, or a `decide` finding is not settled | Fix or decide the findings, then run the reviewer again on the current commit |

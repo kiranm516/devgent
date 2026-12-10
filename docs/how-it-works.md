@@ -1,11 +1,13 @@
 # How devgent works
 
-Three pictures, from the outline down to the detail, then the ideas the kit is built on. The
+Three pictures of the main path, from the outline down to the detail, two of the routes beside
+it (refining a story, idea mode), then the ideas the kit is built on. The
 [README](../README.md) has the commands and [examples.md](examples.md) has worked tickets.
 
 - [1. The path](#1-the-path)
 - [2. Who does what](#2-who-does-what)
 - [3. What enforces it](#3-what-enforces-it)
+- [4. Beside the path](#4-beside-the-path)
 - [The main ideas](#the-main-ideas)
 
 ## 1. The path
@@ -22,10 +24,6 @@ The tier decides how much of the path a ticket takes:
 | T0 | A small fix | A short task note, the change, normal pull request review |
 | T1 | A feature, or a change to the public API, the build or runtime configuration | All six steps |
 | T2 | A migration, security configuration, CI and deployment, a new outbound client, a breaking API change, the workflow's own gates | All six steps, plus alternatives and diagrams in the plan |
-
-A ticket whose details are found while building can start in idea mode: the driver agrees to an
-approach and the first slices, the plan may change between slices, and the full plan is written
-and approved before review ([Idea mode](../README.md#idea-mode)).
 
 The scout proposes the tier. The `tier_rules` in `.github/devgent.yml` set a floor from the files
 the change touches, and only a human goes below it.
@@ -44,10 +42,8 @@ A fifth agent, the investigator, works outside tickets: it finds the cause of a 
 from logs and code, writes only in its investigation folder and changes no code
 ([example 10](examples.md#10-investigating-a-reported-issue)). A sixth, the onboarder, sets up a
 repository once: it fills the conventions and settings from the code and asks about the rest
-([Onboarding](../README.md#onboarding)). A seventh, the refiner, works before a ticket starts: it
-checks a story against the team's definition of ready, asks the driver one question at a time and
-records each answer as a statement the driver confirmed
-([Refining a story](../README.md#refining-a-story)).
+([Onboarding](../README.md#onboarding)). A seventh, the refiner, works before a ticket starts
+([section 4](#4-beside-the-path)).
 
 ## 3. What enforces it
 
@@ -58,10 +54,30 @@ are what hold when an agent does not follow them.
 
 The [gates table](../README.md#gates) in the README lists each rule and where it is checked.
 
+## 4. Beside the path
+
+Two routes sit next to the main path, for work that is not ready for it yet.
+
+**A story that is not clear.** The refiner checks the story against the team's definition of
+ready, asks the driver one question at a time and records each answer as a statement the driver
+confirmed. What nobody present can answer becomes an open question with someone who can. It
+needs no ticket folder and changes no code ([Refining a story](../README.md#refining-a-story)).
+
+![Refining a story: check it against the definition of ready, ask, answer, restate and confirm, until the refined story is saved](diagrams/refining.svg)
+
+**An idea whose details are found while building.** The driver agrees to an approach and the
+first slices, the plan may change between slices, and the full plan is written and approved
+before review. Slices are still read one by one, and nothing merges without the approved plan
+and diff ([Idea mode](../README.md#idea-mode)).
+
+![The six steps of an idea ticket: ideate, agree, build, true up, approve the plan, review and approve the diff](diagrams/idea-mode.svg)
+
 ## The main ideas
 
 1. **Plan before code.** For T1 and T2, no source file changes until a human has approved the
    plan. The plan is a contract: once approved, any edit to `plan.md` cancels the approval.
+   Idea mode is the one exception, and a visible one: the driver agrees to an approach, the
+   slices are still read one by one, and the full plan is approved before review.
 2. **Agents propose, humans decide.** A choice the plan cannot settle is written as a decision
    with options and a recommendation, and the approver answers it. Agents never approve, merge,
    override a gate or lower a tier. The approver is not the driver.
