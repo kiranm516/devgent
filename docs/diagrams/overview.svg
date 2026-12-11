@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500" width="1200" height="500" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 526" width="1200" height="526" role="img" aria-labelledby="t d">
 <title id="t">The devgent ticket path</title>
-<desc id="d">Six stages every ticket passes: triage, plan, approve the plan, implement, review, approve the diff. Each stage shows who acts and the gate that enforces it.</desc>
+<desc id="d">Six stages every ticket passes: triage, plan, approve the plan, implement, review, approve the diff. Each stage shows who acts and the gate that enforces it. The plan is approved by the driver or by a second person, as the repository's settings say.</desc>
 <style>
   text { font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; }
   .mono { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
@@ -9,7 +9,7 @@
   .b { font-weight: 700; }
 </style>
 <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0.8 L9.5,5 L0,9.2 z" fill="#8b96a3"/></marker></defs>
-<rect x="0.5" y="0.5" width="1199" height="499" rx="14" fill="#fbfaf7" stroke="#e3ded4"/>
+<rect x="0.5" y="0.5" width="1199" height="525" rx="14" fill="#fbfaf7" stroke="#e3ded4"/>
 <text x="36" y="50" font-size="12" class="h1" fill="#1c2530">One path for every ticket</text>
 <text x="36" y="74" font-size="12" class="sub" fill="#5f6b7a">Agents do the work in between. Humans decide at the two approvals. A gate guards every stage.</text>
 <rect x="1120.24" y="34" width="43.8" height="22" rx="11.0" fill="#fdecea" stroke="#d1493f" stroke-width="1"/>
@@ -49,10 +49,12 @@
 <rect x="421" y="104" width="164" height="204" rx="10" fill="#ffffff" stroke="#d98a1f" stroke-width="1.6"/>
 <text x="435" y="128" font-size="10" fill="#5f6b7a" font-weight="600" letter-spacing="0.08em">STEP 3</text>
 <text x="435" y="150" font-size="15.5" class="b" fill="#1c2530">Approve the plan</text>
-<rect x="435" y="164" width="69.5" height="22" rx="11.0" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
-<text x="469.8" y="179.14" font-size="11.5" fill="#8a4b00" text-anchor="middle" font-weight="600">approver</text>
+<rect x="435" y="164" width="56.6" height="22" rx="11.0" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<text x="463.3" y="179.14" font-size="11.5" fill="#8a4b00" text-anchor="middle" font-weight="600">driver</text>
+<rect x="435" y="192" width="88.8" height="22" rx="11.0" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<text x="479.4" y="207.14" font-size="11.5" fill="#8a4b00" text-anchor="middle" font-weight="600">or approver</text>
 <text x="435" y="240" font-size="12" fill="#5f6b7a">Answer each decision,</text>
-<text x="435" y="256" font-size="12" fill="#5f6b7a">approve on GitHub</text>
+<text x="435" y="256" font-size="12" fill="#5f6b7a">then agree or approve</text>
 <path d="M435,272 H571" fill="none" stroke="#e3ded4" stroke-width="1" stroke-linejoin="round"/>
 <text x="435" y="291" font-size="10.5" class="mono" fill="#5f6b7a">PLAN_APPROVED</text>
 <path d="M590,206 H610" fill="none" stroke="#8b96a3" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
@@ -109,4 +111,7 @@
 <rect x="76" y="472" width="31.6" height="22" rx="11.0" fill="#eef0f3" stroke="#8b96a3" stroke-width="1"/>
 <text x="91.8" y="486.96" font-size="11" class="mono" fill="#1c2530" text-anchor="middle" font-weight="600">T2</text>
 <text x="124" y="487" font-size="12.5" fill="#5f6b7a">Everything else takes the full path. The files a change touches set the lowest tier it can have.</text>
+<rect x="36" y="498" width="79.6" height="22" rx="11.0" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<text x="75.8" y="512.96" font-size="11" fill="#8a4b00" text-anchor="middle" font-weight="600">the plan</text>
+<text x="131" y="513" font-size="12.5" fill="#5f6b7a">The settings name who approves it: the driver (devgent agree) or a second person, on GitHub. CI and the gates' own files always take the second.</text>
 </svg>

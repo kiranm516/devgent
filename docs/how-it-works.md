@@ -31,7 +31,8 @@ the change touches, and only a human goes below it.
 ## 2. Who does what
 
 Two humans and four agents take part in a ticket. The driver runs the CLI and hands work to the agents; the
-approver is a second person. Follow the numbers.
+approver is a second person, or the driver where `approval.plan` says `driver` (the picture shows
+the second person's route and says what changes on the driver's). Follow the numbers.
 
 ![Swimlanes for the driver, the approver, the agents and the ticket folder across the five steps](diagrams/who-does-what.svg)
 

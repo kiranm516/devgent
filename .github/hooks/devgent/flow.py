@@ -21,7 +21,7 @@ class FlowError(Exception):
 
 
 def _active(root):
-    settings = config.load_settings(root)
+    settings = tk.load_settings(root)
     ticket = tk.resolve_ticket(root, settings)
     if ticket is None:
         raise FlowError("no active ticket: the branch name must contain the ticket id. Start one with "
@@ -96,7 +96,8 @@ ROUTES = ("ticket", "refine", "idea", "investigate")
 def triage_route(text):
     """(route, why) from the `Route:` line of the scout's report: what the scout suggests doing
     with the work before a ticket is started. A report without the line is a normal ticket."""
-    m = re.search(r"(?im)^\W*Route\W+(%s)\b[\s:,.()-]*(.*?)\)?\s*$" % "|".join(ROUTES), text or "")
+    m = re.search(r"(?im)^[ \t>*_#-]*Route[*_]*[ \t]*:[ \t*_]*(%s)\b[ \t:,.()-]*(.*?)\)?[ \t]*$" % "|".join(ROUTES),
+                  text or "")
     return (m.group(1).lower(), m.group(2).strip()) if m else ("ticket", "")
 
 
@@ -106,10 +107,13 @@ GUIDES = {
     "brief": "The driver asked for brief guidance: ask only what they alone can answer, put the questions that "
              "remain in one list, each with the answer you recommend, so one reply accepts or changes them, and "
              "report in a few lines. Nothing counts as confirmed that they did not confirm, and every check and "
-             "rule applies as always.",
+             "rule applies as always. Where this differs from how your own instructions say to ask or report, "
+             "this is the driver's choice for asking and reporting, and for nothing else.",
     "full": "The driver asked for full guidance: before a question, say in a sentence why it matters and what "
             "you would choose; when you stop or a gate refuses you, say what happened, why the rule is there "
-            "and the exact command that comes next; end by saying what happens next and who does it.",
+            "and the exact command that comes next; end by saying what happens next and who does it. Where this "
+            "differs from how your own instructions say to ask or report, this is the driver's choice for asking "
+            "and reporting, and for nothing else.",
 }
 
 
@@ -191,6 +195,12 @@ def _scaffold(where, settings, ticket_id, tier, report, idea=False):
     ticket.append_log("ticket started, tier %s,%s by %s" % (tier, " idea mode," if idea else "", _who(where)))
     if report and _paste_triage(where, ticket, report[1]):
         print("put the scout's report (%s) under `## Triage` in %s" % (report[0], ticket.rel("plan.md")))
+    # committed at once: the tier the ticket started at is then on record, and the hook and CI
+    # refuse a plan.md that later declares a lower one without a human override
+    try:
+        _commit_record(where, ticket, ticket.plan(), "ticket started, tier %s" % tier)
+    except tk.GitError as exc:
+        print("note: the ticket folder is not committed (%s): commit it before an agent starts" % exc)
 
 
 def _idea_tier(tier):
@@ -213,7 +223,7 @@ def start(root, ticket_id, tier=None, here=False, path=None, paths=None, idea=Fa
     """
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", ticket_id):
         raise FlowError("invalid ticket id %r: use letters, digits, '.', '_' and '-'" % ticket_id)
-    settings = config.load_settings(root)
+    settings = tk.load_settings(root)
     folder = "%s/%s" % (settings.artifact_root, ticket_id)
     if os.path.exists(os.path.join(root, folder)):
         raise FlowError("%s already exists" % folder)
@@ -431,6 +441,25 @@ def _slices(plan):
                                        ", ".join(plan.slices[slice_id])))
 
 
+def _second_person_slices(settings, plan):
+    """[(slice, tier rule)] for the slices whose paths reach files under a `plan_first` rule:
+    the driver's agreement does not cover those files, so a second person approves first."""
+    out = []
+    for slice_id, paths in sorted(plan.slices.items()):
+        for path in paths:
+            probe = path.replace("**", "x").replace("*", "x")
+            rule = settings.plan_first(path) or settings.plan_first(probe) or settings.plan_first(probe, True)
+            if rule:
+                out.append((slice_id, rule))
+                break
+    return out
+
+
+def _typed_yes(what):
+    """An agreement is a person's, at a terminal: `_ask` refuses without one."""
+    return _ask("Agree to %s? [y/N] " % what).lower() in ("y", "yes")
+
+
 def agree(root):
     """The driver's agreement, recorded in log.md; only a person runs it. In idea mode it is to
     the approach and the slices of the idea plan, and stands in for the plan approval while the
@@ -445,6 +474,9 @@ def agree(root):
         if lacks:
             raise FlowError("nothing to agree to yet:\n  - %s" % "\n  - ".join(lacks))
         _slices(plan)
+        if not _typed_yes("the idea plan v%s" % plan.version):
+            print("not agreed: nothing was recorded")
+            return 1
         ticket.append_log("agreed idea by %s [plan v%s]" % (_who(root), plan.version))
         print("agreed to the idea plan v%s (tier %s). Slices are built and accepted one at a time; the plan may "
               "change between them. Before review the architect trues it up and %s."
@@ -471,13 +503,22 @@ def agree(root):
                         "Run `./devgent agree` again" % (len(left), "\n  - ".join(left)))
     plan = ticket.plan()
     _slices(plan)
+    if not _typed_yes("plan v%s" % plan.version):
+        print("not agreed: nothing was recorded (answers you entered are saved in the ticket folder)")
+        return 1
     ticket.append_log("agreed plan by %s [plan v%s %s]" % (_who(root), plan.version, tk.plan_digest(root, ticket)))
+    if not tk.driver_agreement(root, ticket)[0]:
+        raise FlowError("log.md did not take the agreement; check the end of %s" % ticket.rel("log.md"))
     try:
         _commit_record(root, ticket, plan, "plan v%s, agreed" % plan.version)
     except tk.GitError as exc:
         print("note: the ticket folder is not committed (%s); `./devgent ready` commits it" % exc)
     print("agreed to plan v%s (tier %s). Slices are built and accepted one at a time. Any change to plan.md "
           "from here needs your agreement again." % (plan.version, plan.tier))
+    for slice_id, rule in _second_person_slices(settings, plan):
+        print("note: %s reaches files under the tier rule %s, which your agreement does not cover: a second "
+              "person approves the plan before that slice (`./devgent submit`, then their `./devgent approve`)"
+              % (slice_id, rule))
     print("next: `./devgent go`")
     return 0
 
@@ -742,7 +783,7 @@ def next_step(root, settings, ticket, plan, log, approval):
 
 def status(root):
     """One screen a new session, or a human, can resume from."""
-    settings = config.load_settings(root)
+    settings = tk.load_settings(root)
     ticket = tk.resolve_ticket(root, settings)
     trailer = ("ai trailer    %s on every commit an agent writes"
                % " and ".join("`%s`" % line for line in settings.ai_trailers()))
@@ -772,6 +813,13 @@ def status(root):
         if plan.idea:
             print("mode          idea: %s" % ("agreed by %s; the plan may change between slices" % log.agreed
                                               if log.agreed else "not agreed yet (`./devgent agree`)"))
+        if "approval.plan" in settings.tightened:
+            print("              %s here says the driver approves, but the default branch does not yet: a second "
+                  "person approves until that change is merged" % config.SETTINGS_PATH)
+        if settings.plan_approver == "driver":
+            for slice_id, rule in _second_person_slices(settings, plan):
+                print("              %s also needs a second person's approval of the plan (tier rule %s)"
+                      % (slice_id, rule))
         print("plan approval %s%s" % ("yes" if approval[0] else
                                       "at the true-up, before review" if plan.idea and approval[1].startswith("idea")
                                       else "no",
@@ -937,8 +985,14 @@ def submit(root):
             _run(root, ["gh", "pr", "edit", "--body-file", "-"], stdin=body)
             print("updated %s" % pr["url"])
     if draft and settings.plan_approver == "driver":
-        print("next: `./devgent go` (the draft pull request is there to share; you approve this plan, "
-              "with `./devgent agree`)")
+        needs = _second_person_slices(settings, plan)
+        if needs and not tk.plan_approval(root, ticket)[0]:
+            print("next: you agree to this plan with `./devgent agree`, and because %s reaches files under the "
+                  "tier rule %s, a second person also approves it: `./devgent approve` in a checkout of %s, or "
+                  "on GitHub" % (", ".join(s for s, _ in needs), needs[0][1], branch))
+        else:
+            print("next: `./devgent go` (the draft pull request is there to share; you approve this plan, "
+                  "with `./devgent agree`)")
     elif draft and not tk.plan_approval(root, ticket)[0]:
         print("next: the approver runs `./devgent approve` in a checkout of %s (`./devgent start %s` makes "
               "one), or answers with `./devgent answer`, commits, pushes and approves on GitHub"
@@ -957,6 +1011,8 @@ def ready(root):
         raise FlowError("this branch has no pull request yet: `./devgent submit` opens it")
     _commit_record(root, ticket, plan)
     failing = _gates(root, ready=True).failed
+    if settings.plan_approver == "driver" and plan.tier != "T0" and not tk.driver_agreement(root, ticket)[0]:
+        print("\nnote: %s" % tk.driver_agreement(root, ticket)[1])
     if failing:
         print("\nnote: gates fail above, and CI will fail the pull request the same way until they are "
               "fixed or a person overrides them (`./devgent override <gate> <reason>`).")
@@ -1155,7 +1211,7 @@ def _turn(plan, log):
 
 def tickets(root):
     """Every ticket checked out in one of the repository's worktrees, and how to pick one up."""
-    settings = config.load_settings(root)
+    settings = tk.load_settings(root)
     rows, here = [], tk.resolve_ticket(root, settings)
     if here is not None:
         rows.append((here, root, "*"))
@@ -1207,9 +1263,10 @@ def _launch(root, settings, role, task, show_only=False):
 
 
 def _route(root, settings, ticket_id, report):
-    """Offer the route the scout suggests for work that is not a plain ticket yet. Returns True
-    to start the ticket in idea mode, False to carry on to the usual start question, None when
-    the driver stops here. The scout suggests; each step is the driver's yes."""
+    """Offer the route the scout suggests for work that is not a plain ticket yet. Returns
+    "idea" to start the ticket in idea mode, "start" to start it as it is, "ask" to carry on to
+    the usual start question, None when the driver stops here. The scout suggests; each step is
+    the driver's yes."""
     route, why = triage_route(report[1])
     why = " (%s)" % why if why else ""
     yes = lambda prompt: _ask(prompt).lower() in ("y", "yes")
@@ -1220,6 +1277,7 @@ def _route(root, settings, ticket_id, report):
         if not yes("Start a ticket for it now anyway? [y/N] "):
             print("next: `./devgent investigate %s`" % ticket_id)
             return None
+        return "start"
     elif route == "refine" and not os.path.exists(
             os.path.join(root, settings.scratch_dir, "refinement-%s.md" % ticket_id)):
         print("\nthe scout suggests making the story clear before it is planned%s. The refiner asks you what "
@@ -1230,15 +1288,15 @@ def _route(root, settings, ticket_id, report):
         print("\nthe scout suggests idea mode%s: you agree to an approach and the first slices, the details "
               "are found while building, and the full plan is written before review." % why)
         if yes("Start %s in idea mode? [y/N] (no: a normal ticket is offered next) " % ticket_id):
-            return True
-    return False
+            return "idea"
+    return "ask"
 
 
 def _slice_commits(root, slice_id, patch=False):
     """Show what the slice's commits changed: the files and line counts, or the whole diff
     (through git's pager when there is a terminal)."""
     base = tk.default_base(root)
-    args = ["log", "--reverse", "-E", "--grep", "^Slice: %s[[:space:]]*$" % slice_id,
+    args = ["log", "--reverse", "-E", "-i", "--grep", "^Slice: %s[[:space:]]*$" % slice_id,
             "-p" if patch else "--stat", "--format=%n%h %s"] + (["%s..HEAD" % base] if base else [])
     if not patch:
         print(tk.git(root, *args, check=False) or "  no commit carries `Slice: %s` yet" % slice_id)
@@ -1253,7 +1311,7 @@ def go(root, ticket_id=None, show_only=False):
     """Carry the ticket forward until a person is needed: run each mechanical step, start the
     agent whose turn it is in a session of its own, and ask the driver for each slice. With
     `show_only`, print the first agent command instead of running it."""
-    settings = config.load_settings(root)
+    settings = tk.load_settings(root)
     here = tk.resolve_ticket(root, settings)
     if here is not None and ticket_id and here.id.lower() != ticket_id.lower():
         raise FlowError("this checkout is on ticket %s, not %s: run `./devgent go %s` from the main checkout "
@@ -1270,13 +1328,13 @@ def go(root, ticket_id=None, show_only=False):
             return 0
         print("\nthe scout's report is in %s: proposed tier %s, files likely to change: %d. The path rules "
               "set the floor." % (report[0], report[2] or "none", len(report[3])))
-        idea = _route(root, settings, ticket_id, report)
-        if idea is None:
+        route = _route(root, settings, ticket_id, report)
+        if route is None:
             return 0
-        if not idea and _ask("Start %s from it? [y/N] " % ticket_id).lower() not in ("y", "yes"):
+        if route == "ask" and _ask("Start %s from it? [y/N] " % ticket_id).lower() not in ("y", "yes"):
             print("next: read the report, then `./devgent start %s` (`--tier` raises the tier)" % ticket_id)
             return 0
-        root = start(root, ticket_id, idea=idea)
+        root = start(root, ticket_id, idea=route == "idea")
         print("the ticket lives in %s: run later commands there, or with `-t %s`" % (root, ticket_id))
     settings, ticket, plan = _ticket_with_plan(root)
     last = None
@@ -1320,11 +1378,9 @@ def go(root, ticket_id=None, show_only=False):
         elif action[0] == "agree":
             print("\nplan v%s of %s is complete and waits for your agreement: %s (`./devgent view --open` draws "
                   "it as a page)" % (plan.version, ticket.id, ticket.rel("plan.md")))
-            if show_only or _ask("Have you read it, and do you want to agree to it now? [y/N] ").lower() \
-                    not in ("y", "yes"):
+            if show_only or agree(root):  # it asks for each open answer, then for the agreement
                 print("\nnext: %s" % text)
                 return 0
-            agree(root)
         elif action[0] == "submit":
             return submit(root)  # it ends by saying whose turn it is: the approver's
         elif action[0] == "ready":

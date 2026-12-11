@@ -6,6 +6,8 @@ import re
 import subprocess
 import time
 
+from . import config
+
 STATES = (
     "TRIAGED", "PLANNING", "PLAN_APPROVED", "IMPLEMENTING", "IN_REVIEW",
     "APPROVED", "DONE", "BLOCKED", "ABANDONED",
@@ -276,7 +278,7 @@ class Log:
                 am = re.match(r"idea by (\S.*)$", rest)
                 if am:
                     self.agreed = am.group(1)
-                pm = re.match(r"plan by (\S.*?) \[plan v\S+ ([0-9a-f]{12})\]\s*$", rest)
+                pm = re.match(r"plan by (\S.*?) \[plan v.*? ([0-9a-f]{12})\]\s*$", rest)
                 if pm:
                     self.plan_agreed = (pm.group(1), pm.group(2))
 
@@ -289,6 +291,18 @@ class Log:
     def work_left(self, plan):
         """True while a slice of `plan` is not accepted yet."""
         return any(self.slice_status.get(s) != "accepted" for s in plan.slices)
+
+
+def human_entries(text):
+    """The entries of a log.md that only a person writes, as a list: overrides, accepted slices
+    and agreements. The hook compares it before and after an agent's edit."""
+    out = []
+    for line in strip_comments(text or "").splitlines():
+        m = Log.ENTRY.match(line.rstrip("\r"))
+        if m and (m.group(2) in ("override", "agreed")
+                  or (m.group(2) == "slice" and re.match(r"S-\d+ accepted\b", m.group(3)))):
+            out.append("%s %s" % (m.group(2), " ".join(m.group(3).split())))
+    return out
 
 
 class Ticket:
@@ -358,6 +372,21 @@ def default_base(root):
         if git(root, "rev-parse", "--verify", "--quiet", ref + "^{commit}", check=False):
             return ref
     return None
+
+
+def load_settings(root):
+    """The settings as the hook and the driver's commands apply them: the working tree's,
+    with who approves a plan and the plan-first rules never looser than on the default branch
+    (`Settings.tighten`). CI goes further and reads every setting from the base branch."""
+    settings = config.load_settings(root)
+    base = default_base(root)
+    text = git(root, "show", "%s:%s" % (base, config.SETTINGS_PATH), check=False) if base else ""
+    if text:
+        try:
+            settings.tighten(config.load_settings(root, text))
+        except config.ConfigError:
+            pass  # the default branch's file does not parse: nothing to hold to
+    return settings
 
 
 def changed_tickets(root, settings, base, head="HEAD", added_only=False):

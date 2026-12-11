@@ -26,12 +26,39 @@ add a `Class` column to its scenario table (see "The ticket page" below).
 - **Gate change:** with `approval.plan: driver` the hook's `plan-approval` check accepts the
   driver's agreement in place of the GitHub approving review, as long as `plan.md` has not
   changed since (a digest of the file is in the entry). Files under a `plan_first` tier rule
-  (`ci-and-deployment` and `workflow-gates` by default) still need the approving review. Agents
-  cannot write the entry or run `./devgent agree`.
+  (`ci-and-deployment` and `workflow-gates` by default) still need the approving review;
+  `./devgent agree` and `./devgent status` name the slices that reach such files. The hook
+  refuses an agent's edit that would leave the entry in `log.md` and blocks `./devgent agree`,
+  which also refuses to run without a terminal. A shell command the hook does not recognise
+  can still write the entry, as with overrides: see the README's known limits.
+- **Gate change, every ticket:** the hook judges an edit to `log.md` by what the file would
+  say afterwards. An override, slice-accepted or agreed entry that the file does not hold yet
+  is refused however the edit spells it, so one put together from two harmless edits no
+  longer passes. The earlier check on the words in the call stays.
+- **Gate change, every ticket:** `./devgent start` commits the ticket folder it creates
+  (`<id>: ticket started, tier T1`). The hook and CI already refused a `plan.md` that declares
+  a lower tier than an earlier commit did; with nothing committed until the plan was sent, a
+  plan edited down to T0 before that opened source edits with no approval.
+- **Gate change:** the hook and the driver's commands never read `approval.plan` or the
+  `plan_first` rules looser than the default branch has them. Switching a repository to
+  `driver`, or setting `plan_first: false`, counts once that change is merged; on a ticket's
+  branch it changes nothing, and `./devgent status` says so. A stricter value counts at once.
+- The onboarder asks who approves a plan and names the matching preset; it never chooses.
+  `doctor` no longer says the plan-approval gate needs `gh`, which is true only for a second
+  person's approval. The `CODEOWNERS` template lists `.github/agent-additions/`.
+- Docs: `docs/examples.md` shows the driver's route beside the second person's and adds the
+  new refusals to "When a gate says no"; the README's stats, idea mode and update sections and
+  `eval/README.md` say what changes where the driver approves. The overview, idea mode and
+  who-does-what diagrams show both approvers.
+- `./devgent agree` asks `Agree to ...? [y/N]` every time, in idea mode too, and needs a
+  terminal: it used to record the idea agreement as soon as it was run.
 - A settings file without the key takes `second-person`, so an update changes nothing until a
   repository adds the key; the kit's own settings file, which a new install copies, says
   `driver`.
-- `./devgent stats` times planning up to the agreement and shows it as `plan agreed`.
+- `./devgent stats` times planning up to the first agreement and shows it as `plan agreed`; a
+  revised plan agreed again later does not move it.
+- The replay harness (`eval/`) approves as whoever the case repository's settings name: it
+  writes the driver's agreement where `approval.plan` is `driver`.
 
 ### Making it yours
 

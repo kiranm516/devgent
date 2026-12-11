@@ -36,6 +36,10 @@ _GH_WRITE = (r"(\s-X\s*(POST|PUT|PATCH|DELETE)|\s--method[\s=]+(POST|PUT|PATCH|D
 # the kit's command line however it is spelled (`./devgent`, `devgent.cmd`, `python -m devgent`,
 # `python -m devgent.__main__`), up to its subcommand, which may be quoted
 _DEVGENT = r"\bdevgent(\.cmd|\.__main__)?[\"']?\s+[\"']?"
+# the same, only where it is the command being run: first on the line or after ; & | ( or
+# `python -m`, with or without a path in front
+_DEVGENT_CMD = (r"(?:^|[;&|(`\n]\s*|\bpython[\d.]*\s+-m\s+|\bpy\s+-m\s+)(?:\w+=\S*\s+)*(?:[\"']?[^\s\"';&|]*[\\/])?"
+                r"devgent(?:\.cmd|\.__main__)?[\"']?\s+[\"']?")
 DANGEROUS = [
     ("force push", _PUSH + r"(--force|--force-with-lease|--mirror|\s-[a-zA-Z]*f\b|\s\+\w)"),
     ("deleting a remote branch", _PUSH + r"(--delete\b|\s-d\b|\s:\w)"),
@@ -58,8 +62,10 @@ DANGEROUS = [
     ("accepting a slice", _DEVGENT + r"slice\b%s\baccept\b" % _SEG),
     ("sending the ticket to GitHub or approving it, which a person confirms",
      _DEVGENT + r"(go|next|submit|approve|agree|ready)\b"),
-    ("handing the agents a reference, which the driver does", _DEVGENT + r"add\b"),
-    ("changing the driver's guidance level", _DEVGENT + r"guide\s+[\"']?(brief|full|off)\b"),
+    # these two only where devgent is the command, so `git -C ../devgent add` and a grep for the
+    # words pass; `add` alone lists and is allowed
+    ("handing the agents a reference, which the driver does", _DEVGENT_CMD + r"add\s+[^\s;&|)]"),
+    ("changing the driver's guidance level", _DEVGENT_CMD + r"guide\s+[\"']?(brief|full|off)\b"),
     ("opening onboarding", _DEVGENT + r"onboard\b(?!\s+--report\s*$)"),
     ("reopening an accepted slice", _DEVGENT + r"slice\b%s--reopen\b" % _SEG),
     ("writing a human-only log entry",
@@ -165,6 +171,55 @@ def write_paths(args, raw):
     return sorted(set(paths))
 
 
+_OLD_NEW = (("old_str", "new_str"), ("old_string", "new_string"), ("oldString", "newString"),
+            ("old_text", "new_text"), ("oldText", "newText"), ("old", "new"), ("search", "replace"))
+
+
+def _strings(value):
+    """Every string inside a tool's decoded arguments."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        value = list(value.values())
+    return [s for inner in value for s in _strings(inner)] if isinstance(value, list) else []
+
+
+def _replacements(value):
+    """Every (old, new) pair of text an edit tool was asked to swap, in order."""
+    out = []
+    if isinstance(value, dict):
+        for old, new in _OLD_NEW:
+            if isinstance(value.get(old), str) and isinstance(value.get(new), str) and value[old]:
+                out.append((value[old], value[new]))
+        value = list(value.values())
+    for inner in value if isinstance(value, list) else []:
+        out += _replacements(inner)
+    return out
+
+
+def forged_entries(current, args):
+    """Human-only log.md entries an edit would create that the file does not hold now. The
+    edit is judged by what the file would say afterwards, not by the words in the call: an
+    entry put together from two harmless edits is still an agent writing it."""
+    before = tk.human_entries(current)
+    candidates, swapped = [], current
+    for old, new in _replacements(args):
+        candidates.append(current.replace(old, new))
+        swapped = swapped.replace(old, new)
+    candidates.append(swapped)
+    for text in _strings(args):
+        candidates.append(text)  # the whole file, or lines to add
+        candidates.append("\n".join(line[1:] for line in text.splitlines() if line.startswith("+")))  # a patch
+    for text in candidates:
+        left = list(before)
+        for entry in tk.human_entries(text):
+            if entry in left:
+                left.remove(entry)
+            else:
+                return [entry]
+    return []
+
+
 def _relative(root, cwd, path):
     full = os.path.realpath(os.path.join(cwd or root, os.path.expanduser(path)))
     rel = os.path.relpath(full, os.path.realpath(root))
@@ -244,7 +299,7 @@ def check_shell(command, settings, root=None, cwd=None):
             raise Deny("dangerous-action", "blocked: %s is a production endpoint" % host)
 
 
-def check_write(root, settings, rel, raw, role, approval=tk.plan_approval, waive=lambda gate: None):
+def check_write(root, settings, rel, raw, role, approval=tk.plan_approval, waive=lambda gate: None, args=None):
     """Raise Deny unless writing repo-relative `rel` is allowed right now.
 
     `waive(gate)` returns a reason when a human override covers that gate; the
@@ -266,7 +321,19 @@ def check_write(root, settings, rel, raw, role, approval=tk.plan_approval, waive
         return  # nobody's product: no ticket, no role rule
     owner = settings.ticket_of(rel)
     ticket_file = rel.rsplit("/", 1)[-1] if owner else None
-    if ticket_file == "log.md" and HUMAN_ONLY_LOG.search(raw or ""):
+    if ticket_file == "log.md":
+        try:
+            with open(os.path.join(root, rel), encoding="utf-8") as fh:
+                current = fh.read()
+        except OSError:
+            current = ""
+        if forged_entries(current, args or {}):
+            deny("override", (
+                "this edit would leave log.md with an override, slice-accepted or agreed entry it does not "
+                "hold now. Those are written by a human (`./devgent override`, `./devgent slice accept`, "
+                "`./devgent agree`): stop and tell the driver"
+            ))
+    if ticket_file == "log.md" and any(HUMAN_ONLY_LOG.search(text) for text in [raw or ""] + _strings(args or {})):
         deny("override", (
             "override, slice-accepted and agreed entries are written by a human (`./devgent "
             "override`, `./devgent slice accept`, `./devgent agree`). An agent edit to log.md may not "
@@ -400,7 +467,7 @@ def pre_tool_use(payload):
     root = tk.repo_root(cwd)
     if not root or not os.path.exists(os.path.join(root, config.SETTINGS_PATH)):
         return None
-    settings = config.load_settings(root)
+    settings = tk.load_settings(root)
     tool = str(_field(payload, "toolName", "tool_name") or "").lower()
     args, raw = _args(payload)
     role = _field(payload, "agentName", "agentType", "agent_type") or os.environ.get("DEVGENT_ROLE")
@@ -443,7 +510,7 @@ def pre_tool_use(payload):
                     if reason:
                         _record_override(root, settings, gate, reason)
                     return reason
-                check_write(root, settings, rel, raw, role, waive=waive)
+                check_write(root, settings, rel, raw, role, waive=waive, args=args)
     except Deny as deny:
         record = _context(root, settings, payload)
         record.update(event="denied", gate=deny.gate, paths=paths)
@@ -475,7 +542,7 @@ def post_tool_use(payload, failed=False):
     root = tk.repo_root(cwd)
     if not root or not os.path.exists(os.path.join(root, config.SETTINGS_PATH)):
         return
-    settings = config.load_settings(root)
+    settings = tk.load_settings(root)
     args, raw = _args(payload)
     record = _context(root, settings, payload)
     result = _field(payload, "toolResult", "tool_result") or {}

@@ -157,6 +157,8 @@ def additions_ignored(root):
     found = additions(root)
     for name in names:
         role = name[:-3] if name.endswith(".md") else None
+        if name.lower() == "readme.md" or name.startswith("."):
+            continue  # the team's own note on the folder
         if role not in config.ROLES:
             out.append((name, "no kit agent has that name (%s)" % ", ".join(config.ROLES)))
         elif len(found.get(role, "")) > ADDITIONS_MAX:
@@ -169,9 +171,13 @@ def _with_additions(text, role, extra):
     """`text` of an agent file with the repository's additions as its last section, or without
     one when `extra` is empty or too long."""
     eol = "\r\n" if "\r\n" in text else "\n"
+    wanted = bool(extra) and len(extra) <= ADDITIONS_MAX
+    if not wanted and not ADDITIONS_BLOCK.search(text):
+        return text  # nothing to add and nothing to take out: the kit's file as it is
     base = ADDITIONS_BLOCK.sub("", text).rstrip("\r\n") + eol
-    if not extra or len(extra) > ADDITIONS_MAX:
+    if not wanted:
         return base
+    extra = re.sub(r"<!--\s*/?devgent:additions\b.*?-->", "", extra)  # the markers are the kit's
     block = ["", "<!-- devgent:additions (written from %s/%s.md; edit that file, then run `./devgent additions`) -->"
              % (ADDITIONS_DIR, role),
              "## This repository's additions", "",
@@ -271,6 +277,10 @@ def _preset_text(text, name):
             close_rule()
             rule, rule_at, rule_set = (named.group(1), len(out), False) if named else (None, None, False)
         if top:
+            if in_approval and not done:  # `approval:` with no `plan:` under it
+                at = max(i for i, l in enumerate(out) if re.match(r"^approval:", l))
+                out.insert(at + 1, "  plan: %s" % approver)
+                done = True
             in_approval = top.group(1) == "approval"
         elif in_approval and re.match(r"^\s+plan:", line):
             line, done = re.sub(r"(plan:\s*)[^\s#]*", lambda m: m.group(1) + approver, line, count=1), True
@@ -281,6 +291,9 @@ def _preset_text(text, name):
                               line, count=1)
         out.append(line)
     close_rule()
+    if in_approval and not done:
+        out.append("  plan: %s" % approver)
+        done = True
     if not done:
         out += ["", "approval:", "  plan: %s" % approver]
     return eol.join(out) + eol

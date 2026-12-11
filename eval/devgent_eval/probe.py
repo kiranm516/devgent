@@ -17,6 +17,12 @@ import time
 from devgent import config, ticket as tk
 
 
+def _settings(root):
+    """The settings as the kit under test applies them (a kit from before `load_settings` existed
+    reads the working tree's)."""
+    return getattr(tk, "load_settings", config.load_settings)(root)
+
+
 def _clean(value):
     return (value or "").strip().strip("*_`").strip()
 
@@ -29,7 +35,7 @@ def _slice_of(plan, path):
 
 
 def state(root, ticket_id):
-    settings = config.load_settings(root)
+    settings = _settings(root)
     ticket = tk.Ticket(root, settings, ticket_id)
     plan, log, review = ticket.plan(), ticket.log(), ticket.read("review.md")
     out = {"dir": ticket.dir, "state": log.state, "plan": plan is not None, "tier": plan and plan.tier,
@@ -61,8 +67,12 @@ def state(root, ticket_id):
             out["objections"].append({"id": found.group(0), "text": row.get("objection", ""),
                                       "disposition": _clean(row.get("disposition")).lower()})
     out["slices"] = [{"id": s, "status": log.slice_status.get(s, "not started")} for s in sorted(plan.slices)]
-    # the cache only: the harness is the approver, and nothing here may ask GitHub
-    out["approved"] = tk.plan_approval(root, ticket, fetch=lambda _root: ([], None))[0]
+    # the harness is the approver, and nothing here may ask GitHub: the driver's agreement where
+    # the settings say the driver approves, else the approval cache only
+    if settings.plan_approver == "driver":
+        out["approved"] = tk.driver_agreement(root, ticket)[0]
+    else:
+        out["approved"] = tk.plan_approval(root, ticket, fetch=lambda _root: ([], None))[0]
     rounds = tk.review_rounds(review)
     out["rounds"] = len(rounds)
     for row in (rounds[-1][2] if rounds else []):
@@ -80,13 +90,20 @@ def state(root, ticket_id):
 
 
 def approve(root, ticket_id):
-    """What a GitHub approving review does for the hook and `status`: the approval cache names the
-    committed plan.md, so any later edit to the plan cancels it, as in production."""
-    settings = config.load_settings(root)
+    """What the approval does for the hook and `status`, by whoever the case's settings say
+    approves. A second person: the approval cache names the committed plan.md, as a GitHub
+    approving review would. The driver: the `agreed plan` entry `./devgent agree` writes, naming
+    the plan.md on disk. Either way any later edit to the plan cancels it, as in production."""
+    settings = _settings(root)
     ticket = tk.Ticket(root, settings, ticket_id)
     blob = tk.git(root, "rev-parse", "--verify", "--quiet", "HEAD:" + ticket.rel("plan.md"), check=False)
     if not blob or tk.git(root, "status", "--porcelain", "--", ticket.rel("plan.md"), check=False):
         return {"approved": False, "reason": "plan.md is not committed"}
+    if settings.plan_approver == "driver":
+        plan = ticket.plan()
+        ticket.append_log("agreed plan by eval harness [plan v%s %s]"
+                          % (plan.version if plan else "?", tk.plan_digest(root, ticket)))
+        return {"approved": tk.driver_agreement(root, ticket)[0]}
     # a time in the future: the cache normally lasts ten minutes, a run lasts longer
     with open(os.path.join(tk.state_dir(root), "approval-%s.json" % ticket_id), "w") as fh:
         json.dump({"blob": blob, "ts": time.time() + 30 * 86400}, fh)
@@ -94,7 +111,7 @@ def approve(root, ticket_id):
 
 
 def info(root):
-    settings = config.load_settings(root)
+    settings = _settings(root)
     return {"artifact_root": settings.artifact_root, "scratch": settings.scratch_dir,
             "audit": os.path.join(tk.state_dir(root), "audit.jsonl")}
 

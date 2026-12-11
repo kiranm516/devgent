@@ -224,6 +224,8 @@ class Settings:
     def __init__(self, data):
         data = dict(data)
         self.defaulted = []  # keys the file leaves out, filled from DEFAULTS
+        self.tightened = []  # what the default branch's settings hold stricter: see `tighten`
+        self.base_plan_first = []
         self.unknown = []    # keys the kit does not read: usually a typo
         for key, default in DEFAULTS.items():
             if not isinstance(default, dict):
@@ -416,11 +418,24 @@ class Settings:
             return None
         return parts[0]
 
+    def tighten(self, base):
+        """Hold who approves a plan, and which rules need the plan approved first, to what
+        `base` (the default branch's settings) says wherever that is stricter. A change that
+        loosens either is a reviewed pull request, so it counts once it is merged: an edit on a
+        ticket's branch, by an agent or anyone, does not approve its own plan."""
+        if base.plan_approver == "second-person" and self.plan_approver != "second-person":
+            self.plan_approver = "second-person"
+            self.tightened.append("approval.plan")
+        mine = {rule["name"] for rule in self.tier_rules if plan_first_rule(rule)}
+        self.base_plan_first = [rule for rule in base.tier_rules if plan_first_rule(rule)]
+        if any(rule["name"] not in mine for rule in self.base_plan_first):
+            self.tightened.append("plan_first")
+
     def plan_first(self, path, is_new=False):
         """The name of the tier rule that keeps `path` out of idea mode, or None."""
         if self.ticket_of(path) or self.is_test(path):
             return None
-        for rule in self.tier_rules:
+        for rule in self.tier_rules + self.base_plan_first:
             if plan_first_rule(rule) and not (rule.get("new_files_only") and not is_new) \
                     and rule.get("when") is None and matches(path, rule["patterns"]):
                 return rule["name"]

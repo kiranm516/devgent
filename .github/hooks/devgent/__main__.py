@@ -397,7 +397,8 @@ def _preset(root, name):
     if name:
         changed = install.apply_preset(root, name)
         print("%s: %s" % (name, install.PRESETS[name][2]))
-        print("written to %s. It is a settings change like any other: review it and commit it"
+        print("written to %s. It is a settings change like any other: review it and commit it. A looser "
+              "approval counts once it is on the default branch"
               % config.SETTINGS_PATH if changed else "%s already says so" % config.SETTINGS_PATH)
         return 0
     for preset, (_, _, about) in install.PRESETS.items():

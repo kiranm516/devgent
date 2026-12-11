@@ -240,3 +240,65 @@ class PartsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProbeApprovalTest(unittest.TestCase):
+    """The harness's approval has to be one the installed kit's hook accepts, whoever the case
+    repository's settings say approves the plan."""
+
+    def setUp(self):
+        self.root = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.name", "Dev")
+        self.git("config", "user.email", "dev@example.com")
+        subprocess.run([sys.executable, "-m", "devgent", "install", self.root], check=True, cwd=KIT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       env=self.env(KIT))
+        for key in ("DEVGENT_TICKET", "DEVGENT_OVERRIDE", "DEVGENT_ROLE"):
+            os.environ.pop(key, None)
+
+    def env(self, where=None):
+        return dict(os.environ, PYTHONPATH=os.path.join(where or self.root, ".github", "hooks"))
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", self.root] + list(args), check=True, stdout=subprocess.PIPE,
+                              universal_newlines=True).stdout.strip()
+
+    def kit(self, *argv, stdin=None):
+        return subprocess.run([sys.executable, "-m", "devgent"] + list(argv), cwd=self.root, env=self.env(),
+                              input=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+
+    def probe(self, action):
+        out = subprocess.run([sys.executable, replay.PROBE, action, self.root, "ABC-7"], env=self.env(), check=True,
+                             stdout=subprocess.PIPE, universal_newlines=True).stdout
+        return json.loads(out)
+
+    def refusal(self):
+        payload = {"toolName": "edit", "toolArgs": json.dumps({"path": SERVICE}), "cwd": self.root,
+                   "sessionId": "s1", "agentName": "implementer"}
+        return self.kit("hook", "pre", stdin=json.dumps(payload)).stdout
+
+    def approved_by(self, who):
+        path = os.path.join(self.root, ".github", "devgent.yml")
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertIn("  plan: driver", text)  # what a new install gets
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text.replace("  plan: driver", "  plan: " + who))
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "install the kit")
+        self.git("checkout", "-q", "-b", "ABC-7")
+        self.assertEqual(self.kit("start", "ABC-7", "--tier", "T1", "--here").returncode, 0)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "ABC-7 plan")
+        self.assertFalse(self.probe("state")["approved"])
+        self.assertIn("plan-approval", self.refusal())
+        self.assertTrue(self.probe("approve")["approved"])
+        self.assertTrue(self.probe("state")["approved"])
+        self.assertNotIn("plan-approval", self.refusal())  # the next gate, the slice, may still refuse
+
+    def test_the_harness_approves_as_the_driver_where_the_settings_say_so(self):
+        self.approved_by("driver")
+
+    def test_the_harness_approves_as_a_second_person_where_the_settings_say_so(self):
+        self.approved_by("second-person")

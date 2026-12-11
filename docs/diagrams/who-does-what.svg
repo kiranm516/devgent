@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" width="1200" height="640" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660" role="img" aria-labelledby="t d">
 <title id="t">Who does what on a ticket</title>
-<desc id="d">Swimlanes for the driver, the approver, the four agents and the ticket folder, across the five steps of a T1 ticket, numbered in order.</desc>
+<desc id="d">Swimlanes for the driver, the approver, the four agents and the ticket folder, across the five steps of a T1 ticket whose plan a second person approves, numbered in order. Where the driver approves plans, the driver's agreement replaces steps 6 and 7.</desc>
 <style>
   text { font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; }
   .mono { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
@@ -9,9 +9,9 @@
   .b { font-weight: 700; }
 </style>
 <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0.8 L9.5,5 L0,9.2 z" fill="#8b96a3"/></marker></defs>
-<rect x="0.5" y="0.5" width="1199" height="639" rx="14" fill="#fbfaf7" stroke="#e3ded4"/>
+<rect x="0.5" y="0.5" width="1199" height="659" rx="14" fill="#fbfaf7" stroke="#e3ded4"/>
 <text x="36" y="50" font-size="12" class="h1" fill="#1c2530">Who does what, in order</text>
-<text x="36" y="74" font-size="12" class="sub" fill="#5f6b7a">A T1 ticket, step by step. Follow the numbers; each lane is one kind of participant.</text>
+<text x="36" y="74" font-size="12" class="sub" fill="#5f6b7a">A T1 ticket whose plan a second person approves, step by step. Follow the numbers; each lane is one kind of participant.</text>
 <rect x="1107.36" y="34" width="56.6" height="22" rx="11.0" fill="#e9f4ea" stroke="#5a9a6a" stroke-width="1"/>
 <text x="1135.7" y="49.14" font-size="11.5" fill="#2c6339" text-anchor="middle" font-weight="600">record</text>
 <rect x="1049.1599999999999" y="34" width="50.2" height="22" rx="11.0" fill="#e6f0fb" stroke="#3b82c4" stroke-width="1"/>
@@ -144,5 +144,6 @@
 <text x="989" y="539.0" font-size="11.5" fill="#1c2530">that was reviewed</text>
 <text x="36" y="590" font-size="12.5" fill="#5f6b7a">Steps 8 to 10 repeat for every slice; only one slice is open at a time.</text>
 <text x="36" y="610" font-size="12.5" fill="#5f6b7a">A finding marked fix reopens its slice (back to 8). A plan that turns out wrong goes back to the architect, and is approved again (back to 3).</text>
-<text x="36" y="630" font-size="12.5" fill="#5f6b7a">Agents never approve, merge or override: those belong to the two human lanes.</text>
+<text x="36" y="630" font-size="12.5" fill="#5f6b7a">Where the driver approves plans (approval.plan: driver), devgent agree replaces 6 and 7: the driver answers and agrees, and the PR opens at 11.</text>
+<text x="36" y="650" font-size="12.5" fill="#5f6b7a">Agents never approve, agree, merge or override: those belong to the two human lanes.</text>
 </svg>

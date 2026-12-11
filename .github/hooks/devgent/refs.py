@@ -45,7 +45,23 @@ def rows(root, settings, ticket_id):
             text = fh.read()
     except OSError:
         return []
-    return [row for row in tk.table_rows(tk.strip_comments(text)) if row.get("kind") in KINDS]
+    found = [row for row in tk.table_rows(tk.strip_comments(text)) if row.get("kind") in KINDS]
+    for row in found:
+        # an agent that fetched a listed ticket saves it as <its id>.md and leaves this list alone
+        if row["kind"] == "ticket" and row.get("file") in (None, "", "-") and TICKET_KEY.fullmatch(row.get("from", "")):
+            saved = _saved(os.path.join(root, folder(settings, ticket_id)), row["from"])
+            if saved:
+                row["file"] = saved
+    return found
+
+
+def _saved(where, key):
+    """The file an agent saved a fetched ticket as, whatever the case of its name, or None."""
+    try:
+        names = os.listdir(where)
+    except OSError:
+        return None
+    return next((n for n in sorted(names) if n.lower() == key.lower() + ".md"), None)
 
 
 def summary(root, settings, ticket_id):
@@ -141,7 +157,7 @@ def add(root, settings, ticket_id, source, kind=None, name=None, note="", stdin=
     if source == "-" and not name:
         raise RefError("pasted text needs a name: `--name <what it is>`")
     name = re.sub(r"[^A-Za-z0-9._-]+", "-", name or os.path.basename(source)).strip("-.")
-    if source == "-" and "." not in name:
+    if name and source == "-" and "." not in name:
         name += ".md"
     if not name or name.lower() == INDEX:
         raise RefError("give it another name with `--name`")
@@ -163,7 +179,9 @@ def add(root, settings, ticket_id, source, kind=None, name=None, note="", stdin=
 
 def remove(root, settings, ticket_id, name):
     found = rows(root, settings, ticket_id)
-    keep = [row for row in found if name not in (row.get("file"), row.get("from"))]
+    # by file name; a listed ticket that has no file yet, by its id
+    keep = [row for row in found if not (row.get("file") == name or (
+        row["kind"] == "ticket" and TICKET_KEY.fullmatch(name) and row.get("from", "").upper() == name.upper()))]
     if len(keep) == len(found):
         raise RefError("%s is not a reference of %s (`./devgent add` lists them)" % (name, ticket_id))
     for row in found:
@@ -193,6 +211,13 @@ def carry(root, dest, settings, ticket_id):
     """Copy a ticket's references from this checkout into its new worktree. True if it did."""
     src = os.path.join(root, folder(settings, ticket_id))
     to = os.path.join(dest, folder(settings, ticket_id))
+    if not os.path.isdir(src):  # added with the id in another case: `-t ord-142`, then `start ORD-142`
+        try:
+            names = os.listdir(os.path.join(root, settings.scratch_dir))
+        except OSError:
+            names = []
+        other = [n for n in names if n.lower() == ("refs-%s" % ticket_id).lower()]
+        src = os.path.join(root, settings.scratch_dir, other[0]) if other else src
     if not os.path.isdir(src) or os.path.exists(to):
         return False
     shutil.copytree(src, to)

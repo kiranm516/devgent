@@ -9,6 +9,7 @@
 # The workflow's own gates
 # /.github/hooks/               @your-org/platform-owners
 # /.github/agents/              @your-org/platform-owners
+# /.github/agent-additions/     @your-org/platform-owners
 # /.github/devgent.yml   @your-org/platform-owners
 # /.github/workflows/           @your-org/platform-owners
 # /.github/CODEOWNERS           @your-org/platform-owners

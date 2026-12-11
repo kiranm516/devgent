@@ -218,7 +218,7 @@ class Doctor:
         else:
             self.add(OK, "Copilot CLI found")
         if not shutil.which("gh"):
-            self.add(FAIL, "the gh CLI is not installed; the plan-approval gate cannot work",
+            self.add(FAIL, "the gh CLI is not installed; sending a ticket to GitHub and a second person's plan approval cannot work",
                      "install it from https://cli.github.com and run `gh auth login`")
             return False
         if self.offline:
@@ -226,7 +226,8 @@ class Doctor:
             return False
         code, _, _ = self._run(["gh", "auth", "status"])
         if code != 0:
-            self.add(FAIL, "gh is not logged in; the plan-approval gate cannot work", "run `gh auth login`")
+            self.add(FAIL, "gh is not logged in; sending a ticket to GitHub and a second person's plan approval cannot work",
+                     "run `gh auth login`")
             return False
         self.add(OK, "gh CLI is logged in")
         return True

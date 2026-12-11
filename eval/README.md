@@ -97,7 +97,7 @@ on the same cases.
 | Confirming the tier | The higher of the scout's proposal and `./devgent tier --paths` on the files it named |
 | Plan objections | Each is accepted, and the architect revises the plan once |
 | Decisions | Each gets its recommended option through `./devgent answer` |
-| Plan approval on GitHub | Recorded locally for the committed `plan.md`; editing the plan cancels it, as in production |
+| Plan approval | Recorded locally for the committed `plan.md`, as whoever the case repository's settings name: the approval cache a GitHub approving review would fill (`approval.plan: second-person`), or the driver's `agreed plan` entry in `log.md` (`driver`). Editing the plan cancels it, as in production |
 | `fix` findings | Go back to the implementer for `fix_rounds` rounds |
 | `decide` findings, blocking open questions | Nobody answers; they are reported, and a blocking open question ends the run |
 | Push, pull request, CI | Never happen. The case repository has no remote and `gh` is replaced by a stub that refuses. `./devgent check` runs locally at the end |

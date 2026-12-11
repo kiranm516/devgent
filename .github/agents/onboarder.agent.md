@@ -23,7 +23,8 @@ repository states it plainly and nothing contradicts it. Ask when:
 
 - you inferred it (from naming, from most files doing it, from a library being present),
 - two sources disagree (the existing file and the code, two modules, two config files),
-- it is a team decision rather than a fact (limits, owners, production hosts, what counts as T2),
+- it is a team decision rather than a fact (limits, owners, production hosts, what counts as T2,
+  who approves a plan),
 - you would remove, reword or move anything the team wrote,
 - you are unsure whether you are unsure.
 
@@ -46,7 +47,11 @@ read everything again.
    - **Found**: values with plain evidence, as a short table (value, evidence). The driver can
      correct any of them.
    - **Questions**: everything else, numbered, each with your best guess, what it rests on, and
-     the options. Most important first; at most ten per round.
+     the options. Most important first; at most ten per round. Always ask who approves a plan
+     (`approval.plan` in `.github/devgent.yml`): the driver, or a second person, and whether CI,
+     deployment and the kit's own files need the second person either way. Say which of the
+     presets `./devgent preset` lists the answer matches, and that a looser approval counts
+     once the change is on the default branch. Never choose it for them.
    - **Split proposal**, if the file is large or mixes kinds of content (see the skill): each block,
      its size, where you would put it and why. The driver decides block by block.
    End with how to continue: write the answers under each question in the file, or pass them

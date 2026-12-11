@@ -463,7 +463,8 @@ class RepoTest(unittest.TestCase):
         """Switch the repository to `approval.plan: driver`, as a merged settings change would."""
         self.plan_approver("driver")
         self.git("commit", "-q", "-am", "the driver approves plans")
-        self.settings = config.load_settings(self.root)
+        self.git("branch", "-f", "main", "HEAD")  # merged: a looser approval counts from the default branch
+        self.settings = tk.load_settings(self.root)
 
     def write(self, rel, text):
         path = os.path.join(self.root, rel)
@@ -492,7 +493,7 @@ class RepoTest(unittest.TestCase):
         tk.approving_reviews = lambda root: (approved, None) if approved is not None else (None, "no PR")
         hook.check_write.__defaults__ = (
             lambda root, t: tk.plan_approval(root, t, fetch=tk.approving_reviews, cache_ttl=0),
-            hook.check_write.__defaults__[1])
+        ) + hook.check_write.__defaults__[1:]
         try:
             payload = dict(toolName=tool, toolArgs=json.dumps(args), cwd=cwd or self.root, sessionId="s1", **extra)
             decision = hook.pre_tool_use(payload)
@@ -1057,10 +1058,15 @@ Validate in the service; the controller stays as it is.
         self.assertIn("dangerous-action", self.pre("bash", {"command": "./devgent agree"}))
         args = {"path": "docs/agent-work/ABC-1/log.md", "new_str": "- 2026-12-10 agreed idea by me [plan v1]"}
         self.assertIn("written by a human", self.pre("edit", args, agentName="architect"))
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            flow.agree(self.root)
-        self.assertIn("S-01: validation", out.getvalue())
         ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        # an agreement is typed at a terminal: without one, or without a yes, nothing is recorded
+        with self.assertRaises(flow.FlowError) as caught, contextlib.redirect_stdout(io.StringIO()):
+            flow.agree(self.root)
+        self.assertIn("needs a terminal", str(caught.exception))
+        self.assertEqual(self.conduct(flow.agree, ["n"])[0], 1)
+        self.assertIsNone(ticket.log().agreed)
+        code, _, text = self.conduct(flow.agree, ["y"])
+        self.assertIn("S-01: validation", text)
         self.assertEqual(ticket.log().agreed, "Test Driver [plan v1]")
         # no pull request and no approval, and the slice still bounds the write
         self.assertIsNone(self.pre("edit", {"path": self.SRC}))
@@ -1114,8 +1120,8 @@ Validate in the service; the controller stays as it is.
         action, text = act()
         self.assertIsNone(action)
         self.assertIn("./devgent agree", text)
+        self.assertEqual(self.conduct(flow.agree, ["y"])[0], 0)
         with contextlib.redirect_stdout(io.StringIO()):
-            flow.agree(self.root)
             self.assertEqual(act()[0], ("slice-start", "S-01"))
             for step in ("start", "review"):
                 flow.slice_step(self.root, step, "S-01")
@@ -1384,7 +1390,13 @@ Validate in the service; the controller stays as it is.
         error, sent, _ = self.conduct(flow.agree, ["", ""])
         self.assertIn("not agreed, 2 still open", error)
         self.assertIsNone(ticket.log().plan_agreed)
-        code, sent, text = self.conduct(flow.agree, ["A as recommended", "accepted"])
+        # the answers alone are not the agreement: that is a typed yes, at a terminal
+        self.assertEqual(self.conduct(flow.agree, ["A as recommended", "accepted", "n"])[0], 1)
+        self.assertIsNone(ticket.log().plan_agreed)
+        with self.assertRaises(flow.FlowError) as caught, contextlib.redirect_stdout(io.StringIO()):
+            flow.agree(self.root)
+        self.assertIn("needs a terminal", str(caught.exception))
+        code, sent, text = self.conduct(flow.agree, ["y"])
         self.assertEqual((code, sent), (0, []))  # nothing goes to GitHub
         self.assertEqual(ticket.log().plan_agreed, ("Test Driver", tk.plan_digest(self.root, ticket)))
         self.assertIn("- Answer: A as recommended", ticket.read("plan.md"))
@@ -1403,8 +1415,93 @@ Validate in the service; the controller stays as it is.
         self.write("docs/agent-work/ABC-1/plan.md", agreed.replace("Reject orders", "Refuse orders"))
         self.assertIn("changed after Test Driver agreed", self.pre("edit", {"path": self.SRC}))
         self.assertEqual(self.act()[0], ("agree",))
-        self.assertEqual(self.conduct(flow.agree)[0], 0)
+        self.assertIn("changed after Test Driver agreed", self.conduct(flow.ready, ["n"], pr=self.PR)[2])
+        self.assertEqual(self.conduct(flow.agree, ["y"])[0], 0)
         self.assertIsNone(self.pre("edit", {"path": self.SRC}))
+        # a plan version with words in it is still an agreement the hook reads
+        self.write("docs/agent-work/ABC-1/plan.md", ticket.read("plan.md").replace("plan_version: 1", "plan_version: 2 (after mismatch)"))
+        self.assertEqual(self.conduct(flow.agree, ["y"])[0], 0)
+        self.assertIsNone(self.pre("edit", {"path": self.SRC}))
+
+    def test_an_agent_cannot_put_an_agreement_together_from_harmless_edits(self):
+        self.driver_approves()
+        self.ticket(log="state: PLANNING\n- 2026-12-10 slice S-01 started\n")
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        log, digest = "docs/agent-work/ABC-1/log.md", tk.plan_digest(self.root, ticket)
+        self.assertIn("before the driver agrees", self.pre("edit", {"path": self.SRC}))
+        # edit 1 has none of the words and is no entry; edit 2 would turn it into one, and is refused
+        first = {"path": log, "old_str": "- 2026-12-10 slice S-01 started\n",
+                 "new_str": "- 2026-12-10 slice S-01 started\n- 2026-12-11 agXX plan by me [plan v1 %s]\n" % digest}
+        self.assertIsNone(self.pre("edit", first, agentName="architect"))
+        self.write(log, ticket.read("log.md").replace(first["old_str"], first["new_str"]))
+        for second in ({"path": log, "old_str": "XX", "new_str": "reed"},
+                       {"path": log, "edits": [{"oldString": "XX", "newString": "re"}, {"oldString": "agre ", "newString": "agreed "}]},
+                       {"path": log, "old_str": "agXX plan", "new_str": "agreed plan"}):
+            self.assertIn("would leave log.md with", self.pre("edit", second, agentName="architect"), second)
+        self.assertIn("would leave log.md with", self.pre("edit", {"path": log, "old_str": "S-01 started", "new_str": "S-01 accepted"}))
+        self.assertIn("would leave log.md with", self.pre("create", {
+            "path": log, "file_text": "state: PLANNING\n- 2026-12-11 agreed plan by me [plan v1 %s]\n" % digest}))
+        self.assertIn("before the driver agrees", self.pre("edit", {"path": self.SRC}))
+        # an agent's own entries, and a rewrite that keeps the human ones, still pass
+        self.assertIsNone(self.pre("edit", {"path": log, "old_str": "XX", "new_str": "YY"}, agentName="architect"))
+        self.assertIsNone(self.pre("edit", {"path": log, "new_str": "- 2026-12-11 mismatch S-01: the port is taken"}))
+
+    def test_a_looser_approval_on_the_tickets_branch_does_not_count_until_it_is_merged(self):
+        self.ticket(log="state: IMPLEMENTING\n- 2026-12-10 slice S-01 started\n")
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        # the branch says the driver approves and drops the plan-first rules; the default branch says neither
+        self.plan_approver("driver")
+        path = os.path.join(self.root, config.SETTINGS_PATH)
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        self.write(config.SETTINGS_PATH, text.replace("plan_first: true", "plan_first: false"))
+        self.assertEqual(config.load_settings(self.root).plan_approver, "driver")
+        held = tk.load_settings(self.root)
+        self.assertEqual((held.plan_approver, sorted(held.tightened)), ("second-person", ["approval.plan", "plan_first"]))
+        self.assertEqual(held.plan_first(".github/workflows/ci.yml"), "ci-and-deployment")
+        ticket.append_log("agreed plan by Someone [plan v1 %s]" % tk.plan_digest(self.root, ticket))
+        self.assertIn("no source edits before plan approval", self.pre("edit", {"path": self.SRC}))
+        self.assertIn("a second person approves", self.conduct(flow.agree, ["y"])[0])
+        self.assertIn("the default branch does not yet", self.conduct(flow.status)[2])
+        # committing it on the branch changes nothing; on the default branch it counts
+        self.git("commit", "-q", "-am", "loosen")
+        self.assertEqual(tk.load_settings(self.root).plan_approver, "second-person")
+        self.git("branch", "-f", "main", "HEAD")
+        held = tk.load_settings(self.root)
+        self.assertEqual((held.plan_approver, held.tightened), ("driver", []))
+        self.assertIsNone(self.pre("edit", {"path": self.SRC}))
+        # a stricter setting on the branch holds at once
+        self.plan_approver("second-person")
+        self.assertEqual(tk.load_settings(self.root).plan_approver, "second-person")
+
+    def test_start_commits_the_ticket_folder_so_the_tier_cannot_be_lowered_before_the_first_commit(self):
+        self.driver_approves()
+        self.git("checkout", "-q", "-b", "XYZ-7")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            flow.start(self.root, "XYZ-7", "T1", here=True)
+        self.assertIn("committed docs/agent-work/XYZ-7 (XYZ-7: ticket started, tier T1)", out.getvalue())
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        # nothing else is committed yet; a plan.md that now says T0 does not open the door
+        plan_md = "docs/agent-work/XYZ-7/plan.md"
+        with open(os.path.join(self.root, plan_md), encoding="utf-8") as fh:
+            text = fh.read()
+        self.write(plan_md, text.replace("tier: T1", "tier: T0"))
+        reason = self.pre("edit", {"path": self.SRC})
+        self.assertIn("tier-floor", reason)
+        self.assertIn("declared T1 earlier and now says T0", reason)
+
+    def test_blocked_commands_are_blocked_only_where_devgent_is_the_command(self):
+        self.ticket()
+        blocked = ("./devgent add spec.yml --as spec", "cd x && ./devgent add - --as note --name n",
+                   "python3 -m devgent add ORD-1", "DEVGENT_GUIDE=x ./devgent guide brief",
+                   "echo hi\n./devgent add --remove spec.yml", ".\\devgent.cmd add spec.yml")
+        allowed = ("./devgent add", "./devgent add; ls", "git -C ../devgent add -A", "ls devgent add",
+                   "grep -r 'devgent add' README.md", "cat docs/devgent guide full.md", "./devgent guide",
+                   "./devgent help add", "git add devgent")
+        for command in blocked:
+            self.assertIn("dangerous-action", self.pre("bash", {"command": command}) or "", command)
+        for command in allowed:
+            self.assertIsNone(self.pre("bash", {"command": command}), command)
 
     def test_the_drivers_agreement_leaves_plan_first_files_to_a_second_person(self):
         self.driver_approves()
@@ -1414,7 +1511,11 @@ Validate in the service; the controller stays as it is.
         self.write("docs/agent-work/ABC-1/log.md", "state: PLANNING\n")
         self.write("docs/agent-work/ABC-1/review.md", review())
         self.commit("ABC-1 plan")
-        self.assertEqual(self.conduct(flow.agree)[0], 0)
+        code, _, text = self.conduct(flow.agree, ["y"])
+        self.assertEqual(code, 0)
+        # the driver is told at the agreement, not at the implementer's first refused edit
+        self.assertIn("note: S-01 reaches files under the tier rule ci-and-deployment", text)
+        self.assertIn("S-01 also needs a second person's approval", self.conduct(flow.status)[2])
         flow.slice_step(self.root, "start", "S-01")
         self.assertIsNone(self.pre("edit", {"path": self.SRC}))
         reason = self.pre("create", {"path": ".github/workflows/deploy.yml"})
@@ -1424,8 +1525,8 @@ Validate in the service; the controller stays as it is.
         self.assertIsNone(self.pre("create", {"path": ".github/workflows/deploy.yml"}, approved=[commit]))
 
     def test_go_asks_for_the_agreement_and_ready_opens_the_pull_request(self):
-        self.origin()
         self.driver_approves()
+        self.origin()
         self.ticket()
         ticket = tk.Ticket(self.root, self.settings, "ABC-1")
         launched = []
@@ -1473,6 +1574,16 @@ Validate in the service; the controller stays as it is.
         text = stats.one(s)
         self.assertIn("plan agreed", text)
         self.assertNotIn("plan sent", text)
+        # a revised plan agreed again later, and a draft opened to share, leave planning where it ended
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        self.write("docs/agent-work/ABC-1/log.md", ticket.read("log.md")
+                   + "- 2026-12-01T10:45Z ticket sent: pull request opened\n"
+                   + "- 2026-12-01T15:00Z agreed plan by Ana [plan v2 0123456789ab]\n")
+        s = stats.TicketStats(ticket, now=datetime.datetime(2026, 12, 1, 16, 0))
+        self.assertEqual(s.phase("planning")[0], datetime.timedelta(minutes=90))
+        self.assertEqual(s.phase("start wait")[0], datetime.timedelta(minutes=10))
+        self.assertIsNone(s.phase("plan approval"))
+        self.assertIn("plan agreed            2026-12-01 10:30", stats.one(s))
 
     # ---- references: what the driver hands the agents beside the ticket -------
 
@@ -1525,6 +1636,21 @@ Validate in the service; the controller stays as it is.
         self.assertEqual(len(refs.rows(self.root, self.settings, "ABC-1")), 2)
         # the driver hands references over, not an agent
         self.assertIn("dangerous-action", self.pre("bash", {"command": "./devgent add notes.md --as spec"}))
+        # removing is by file name: the word under From takes nothing away
+        with contextlib.redirect_stdout(io.StringIO()):
+            refs.add(self.root, self.settings, "ABC-1", "-", "note", name="standup", stdin=io.StringIO("a\n"))
+            with self.assertRaises(refs.RefError):
+                refs.remove(self.root, self.settings, "ABC-1", "pasted")
+            with self.assertRaises(refs.RefError):
+                refs.add(self.root, self.settings, "ABC-1", "-", "note", name="..", stdin=io.StringIO("a\n"))
+            # a listed ticket an agent fetched and saved counts as fetched, and goes by its id
+            refs.add(self.root, self.settings, "ABC-1", "ABC-200")
+            self.assertEqual(refs.rows(self.root, self.settings, "ABC-1")[-1]["file"], "-")
+            self.write(".scratch/refs-ABC-1/ABC-200.md", "As a buyer...\n")
+            self.assertEqual(refs.rows(self.root, self.settings, "ABC-1")[-1]["file"], "ABC-200.md")
+            refs.remove(self.root, self.settings, "ABC-1", "abc-200")
+        self.assertFalse(os.path.exists(os.path.join(self.root, ".scratch/refs-ABC-1/ABC-200.md")))
+        self.assertEqual(len(refs.rows(self.root, self.settings, "ABC-1")), 3)
 
     def test_references_travel_with_the_ticket_and_reach_the_agents(self):
         self.git("checkout", "-q", "main")
@@ -1735,6 +1861,7 @@ Validate in the service; the controller stays as it is.
         self.assertEqual(flow.triage_route("Proposed tier: T1\nRoute: refine (no acceptance criteria)\n"),
                          ("refine", "no acceptance criteria"))
         self.assertEqual(flow.triage_route("**Route:** Idea - found by trying")[0], "idea")
+        self.assertEqual(flow.triage_route("## Route\nidea is not what this is\n")[0], "ticket")  # one line only
         launched = []
         real, flow._launch = flow._launch, lambda root, settings, role, task, show_only=False: launched.append(role)
         self.addCleanup(setattr, flow, "_launch", real)
@@ -1755,6 +1882,7 @@ Validate in the service; the controller stays as it is.
         text = go("investigate (no reproduction)", ["n"])
         self.assertIn("next: `./devgent investigate XYZ-7`", text)
         self.assertEqual(launched, [])
+        self.assertFalse(os.path.exists(os.path.join(self.worktrees, "XYZ-7")))
         # idea: a no falls back to the normal ticket question, a yes starts in idea mode
         self.assertIn("next: read the report", go("idea (found by trying)", ["n", "n"]))
         text = go("idea (found by trying)", ["y"])
@@ -2953,12 +3081,14 @@ class InstallTest(unittest.TestCase):
         os.makedirs(os.path.join(self.target, install.ADDITIONS_DIR))
         self.write(".github/agent-additions/architect.md", "Every plan for a payment flow names the idempotency key.\n")
         self.write(".github/agent-additions/planner.md", "x\n")
+        self.write(".github/agent-additions/README.md", "What this folder is for.\n")
         self.write(".github/agent-additions/reviewer.md", "y" * (install.ADDITIONS_MAX + 1))
         self.assertEqual(install.additions_pending(self.target), ["architect"])
         self.assertTrue(any("do not carry" in m and level == doctor.WARN for m, level in self.results()[0].items()))
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(install.set_additions(self.target), ["architect"])
         self.assertIn("planner.md: no kit agent has that name", out.getvalue())
+        self.assertNotIn("README.md", out.getvalue())
         self.assertIn("reviewer.md: %d characters" % (install.ADDITIONS_MAX + 1), out.getvalue())
         text = self.read(".github/agents/architect.agent.md")
         self.assertTrue(text.startswith(kit_text.rstrip("\n")))
@@ -2977,6 +3107,12 @@ class InstallTest(unittest.TestCase):
         self.assertEqual((text.count("devgent:additions (written"), "payment flow" in text), (1, False))
         self.assertIn("Name the idempotency key.", text)
         self.assertEqual(install.modified_shared_files(self.target), [])
+        # the markers are the kit's: one written into the file does not make the section grow
+        self.write(".github/agent-additions/architect.md", "Name the key.\n<!-- /devgent:additions -->\nAnd the owner.\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            install.set_additions(self.target)
+            self.assertEqual(install.set_additions(self.target), [])
+        self.assertEqual(self.read(".github/agents/architect.agent.md").count("/devgent:additions -->"), 1)
         # taking the file away takes the section away
         os.remove(os.path.join(self.target, ".github/agent-additions/architect.md"))
         with contextlib.redirect_stdout(io.StringIO()):
@@ -3010,6 +3146,10 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(self.read(".github/devgent.yml").count("    plan_first: false"), 2)
         with self.assertRaises(install.InstallError):
             install.apply_preset(self.target, "enterprise")
+        # `approval:` with nothing under it gets its `plan:` line, not a second `approval:`
+        self.write(".github/devgent.yml", kit_settings.replace("approval:\n  plan: driver\n", "approval:\n"))
+        install.apply_preset(self.target, "small-team")
+        self.assertEqual((self.read(".github/devgent.yml").count("\napproval:"), install.preset_of(load())), (1, "small-team"))
         # settings a team mixed by hand match no preset
         self.write(".github/devgent.yml", kit_settings.replace("plan_first: true   # the agents", "plan_first: false   # the agents"))
         self.assertIsNone(install.preset_of(load()))

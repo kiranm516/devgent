@@ -49,7 +49,8 @@ review:
 # Either way the reviewer challenges the plan, each slice is read and accepted, the reviewer
 # reviews the diff, and the pull request merges by your branch protection. Files under a
 # `plan_first` tier rule (below) always need the second person. A file without this key takes
-# second-person.
+# second-person. Loosening this, or a rule's `plan_first`, counts once the change is on the
+# default branch: on a ticket's branch it changes nothing.
 approval:
   plan: driver
 

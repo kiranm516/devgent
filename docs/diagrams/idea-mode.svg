@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 526" width="1200" height="526" role="img" aria-labelledby="t d">
 <title id="t">Idea mode</title>
-<desc id="d">Six stages of an idea ticket: ideate, agree, build, true up, approve the plan, review and approve the diff. The driver's agreement replaces the plan approval while the slices are built; the full plan is written and approved before review.</desc>
+<desc id="d">Six stages of an idea ticket: ideate, agree, build, true up, approve the plan, review and approve the diff. The driver's agreement replaces the plan approval while the slices are built; the full plan is written and approved before review, by the driver or by a second person, as the repository's settings say.</desc>
 <style>
   text { font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; }
   .mono { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
@@ -38,7 +38,7 @@
 <rect x="241" y="164" width="56.6" height="22" rx="11.0" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
 <text x="269.3" y="179.1" font-size="11.5" fill="#8a4b00" text-anchor="middle" font-weight="600">driver</text>
 <text x="241" y="240" font-size="12" fill="#5f6b7a">devgent agree: no</text>
-<text x="241" y="256" font-size="12" fill="#5f6b7a">second person yet</text>
+<text x="241" y="256" font-size="12" fill="#5f6b7a">plan approval yet</text>
 <path d="M241,272 H377" fill="none" stroke="#e3ded4" stroke-width="1" stroke-linejoin="round"/>
 <text x="241" y="291" font-size="10.5" class="mono" fill="#5f6b7a">agreed idea</text>
 <path d="M396,206 H416" fill="none" stroke="#8b96a3" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
@@ -75,12 +75,14 @@
 <rect x="809" y="104" width="164" height="204" rx="10" fill="#ffffff" stroke="#d98a1f" stroke-width="1.6"/>
 <text x="823" y="128" font-size="10" fill="#5f6b7a" font-weight="600" letter-spacing="0.08em">STEP 5</text>
 <text x="823" y="150" font-size="15.5" class="b" fill="#1c2530">Approve the plan</text>
-<rect x="823" y="164" width="69.5" height="22" rx="11.0" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
-<text x="857.8" y="179.1" font-size="11.5" fill="#8a4b00" text-anchor="middle" font-weight="600">approver</text>
+<rect x="823" y="164" width="56.6" height="22" rx="11.0" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<text x="851.3" y="179.1" font-size="11.5" fill="#8a4b00" text-anchor="middle" font-weight="600">driver</text>
+<rect x="823" y="192" width="88.8" height="22" rx="11.0" fill="#fff3dc" stroke="#d98a1f" stroke-width="1"/>
+<text x="867.4" y="207.1" font-size="11.5" fill="#8a4b00" text-anchor="middle" font-weight="600">or approver</text>
 <text x="823" y="240" font-size="12" fill="#5f6b7a">Answer each decision,</text>
-<text x="823" y="256" font-size="12" fill="#5f6b7a">approve on GitHub</text>
+<text x="823" y="256" font-size="12" fill="#5f6b7a">then agree or approve</text>
 <path d="M823,272 H959" fill="none" stroke="#e3ded4" stroke-width="1" stroke-linejoin="round"/>
-<text x="823" y="291" font-size="10.5" class="mono" fill="#5f6b7a">draft pull request</text>
+<text x="823" y="291" font-size="10.5" class="mono" fill="#5f6b7a">agreed, or a draft PR</text>
 <path d="M978,206 H998" fill="none" stroke="#8b96a3" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah)"/>
 <rect x="842.0" y="320" width="98.1" height="24" rx="12.0" fill="#fdecea" stroke="#d1493f" stroke-width="1"/>
 <text x="891.0" y="336.1" font-size="11" fill="#9a2a22" text-anchor="middle" font-weight="600">plan-approval</text>
@@ -109,7 +111,7 @@
 <text x="82" y="461" font-size="12.5" fill="#5f6b7a">A slice that reaches a T2 file stops. The architect raises the tier and work goes on; what T2 adds is due at the true-up.</text>
 <rect x="36" y="472" width="79.6" height="22" rx="11.0" fill="#fdecea" stroke="#d1493f" stroke-width="1"/>
 <text x="75.8" y="487.1" font-size="11" fill="#9a2a22" text-anchor="middle" font-weight="600">plan first</text>
-<text x="131" y="487" font-size="12.5" fill="#5f6b7a">CI, deployment and the workflow's own gates are not built in idea mode: they need the approved plan before any edit.</text>
+<text x="131" y="487" font-size="12.5" fill="#5f6b7a">CI, deployment and the workflow's own gates are not built in idea mode: they need the plan approved by a second person before any edit.</text>
 <rect x="36" y="498" width="74.8" height="22" rx="11.0" fill="#eef0f3" stroke="#8b96a3" stroke-width="1"/>
 <text x="73.4" y="513.1" font-size="11" class="mono" fill="#1c2530" text-anchor="middle" font-weight="600">as always</text>
 <text x="126" y="513" font-size="12.5" fill="#5f6b7a">Slices stay inside their paths and under the cap, a person reads each one, and nothing merges without the approved plan and diff.</text>

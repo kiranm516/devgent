@@ -31,6 +31,14 @@ A ticket is one command, run again after each stop:
                          #   then the diff review, then "mark the pull request ready?"
 ```
 
+That is the route with `approval.plan: second-person`. With `approval.plan: driver`, what a new
+install gets, there is no draft PR and no second command: `go` stops at the complete plan, asks
+you for each open decision and objection and then `Agree to plan v1? [y/N]`, and carries on into
+the slices; `./devgent ready` opens the pull request at the end
+([Who approves the plan](../README.md#who-approves-the-plan)). The use cases below show the
+second person's route; where the driver approves, read `./devgent agree` for `submit` and
+`approve`.
+
 `go` runs the steps that are mechanical, starts the agent whose turn it is, and stops where a
 person decides: starting the ticket, the plan's approval, each slice, and anything sent to GitHub.
 When you are lost:
@@ -230,7 +238,8 @@ calls the same method, which gains the status check.
 By hand, the approver answers `D-01` with `./devgent answer`, gives each objection in `review.md`
 a disposition with `./devgent dispose`, commits, pushes, then submits an approving review on the
 draft PR. See [use case 3](#3-answering-decisions-as-the-approver).
-From here `plan.md` is frozen: any edit cancels the approval.
+From here `plan.md` is frozen: any edit cancels the approval. With `approval.plan: driver` this
+whole step is `./devgent agree`, run by the driver, and the same rule holds for the agreement.
 
 ### Implement, one slice at a time (driver, implementer)
 
@@ -446,7 +455,10 @@ status to `answered` with its source, or the approver writes `risk-accepted`, an
 **When the other team's API is not ready** the ticket need not wait. The architect plans what
 this service can finish now behind a feature flag that stays off: its own interface, a stub
 behind it, and a scenario for the flag being off. The real client and switching the flag on are
-a follow-up ticket, started once the contract is agreed. The question is then not blocking:
+a follow-up ticket, started once the contract is agreed. The question is then not blocking.
+When the other team has a spec, even a draft, hand it to the agents so the stub and the
+scenarios use its names: `./devgent add ../specs/billing-api.yml --note "draft, 2026-11-20"`
+([References](../README.md#references-specs-related-tickets-design-notes)).
 
 ```markdown
 ## External dependencies
@@ -793,7 +805,7 @@ users have under 5,000 orders. Fixed: the CSV writer is its own class, so B can 
 ```
 
 ```bash
-./devgent agree                        # the driver agrees; building can start
+./devgent agree                        # shows the slices and asks for your yes; building can start
 ./devgent go                           # S-01, then your read and accept
 ```
 
@@ -810,7 +822,8 @@ No new agreement is needed. `./devgent go` starts S-02.
 **True up (architect, reviewer, approver).** With S-02 accepted, `./devgent go` starts the
 architect on the true-up: the file becomes the full plan for what was built. Then the ticket
 follows [use case 2](#2-a-feature-start-to-merge-t1) from the plan challenge on: `./devgent
-submit`, the approver's `./devgent approve`, the diff review, `./devgent ready`.
+submit`, the approver's `./devgent approve`, the diff review, `./devgent ready`. Where the driver
+approves plans, `./devgent agree` on the full plan stands for `submit` and `approve`.
 
 ## When a gate says no
 
@@ -818,6 +831,9 @@ submit`, the approver's `./devgent approve`, the diff review, `./devgent ready`.
 | --- | --- | --- |
 | `ticket` | A source edit in a checkout with no ticket folder | `./devgent go <id>` or `./devgent start <id>`, then work inside the worktree it creates |
 | `plan-approval` | No approving review covers the current `plan.md` | `./devgent submit`, then ask the approver (`./devgent approve`). If you edited the plan after approval, it needs approving again. |
+| `plan-approval`, "before the driver agrees to the plan" | `approval.plan: driver`, and the driver has not agreed to this plan, or `plan.md` changed after they did | The driver reads the plan, or the change, and runs `./devgent agree`; agents cannot |
+| `plan-approval`, "the driver's agreement does not cover" | A slice needs a file under a plan-first tier rule (CI and deployment, the workflow's own gates), which a second person approves even where the driver approves plans | `./devgent submit`, then a second person's `./devgent approve`; or move that file to a ticket of its own |
+| `override`, "would leave log.md with" | An agent's edit to `log.md` would create an override, a slice acceptance or an agreement | Those are a person's: `./devgent override`, `./devgent slice accept`, `./devgent agree` |
 | `plan-approval`, "before the driver agrees to the idea plan" | An idea ticket nobody has agreed to yet | The driver reads `plan.md` and runs `./devgent agree`; agents cannot |
 | `plan-approval`, "idea mode does not cover" | A slice of an idea ticket needs a file under a plan-first tier rule (CI and deployment, the workflow's own gates) | True the plan up now and get it approved (`./devgent submit`, `./devgent approve`), or move that file to a ticket of its own |
 | `slice-paths` | A write outside the active slice's `Paths` | Wrong slice, or the plan missed a file: see [use case 5](#5-the-plan-turns-out-to-be-wrong) |
