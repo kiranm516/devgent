@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -102,6 +103,22 @@ def _paste_triage(root, ticket, text):
     return True
 
 
+def _carry_notes(root, dest, settings, ticket_id):
+    """Copy the driver's notes and the refinement for a ticket from this checkout's scratch
+    folder into the new worktree's, where the ticket's agents run. Scratch files are not
+    committed, so nothing else brings them along. A file already there is left alone."""
+    carried = []
+    for name in ("notes-%s.md" % ticket_id, "refinement-%s.md" % ticket_id):
+        src = os.path.join(root, settings.scratch_dir, name)
+        to = os.path.join(dest, settings.scratch_dir, name)
+        if os.path.isfile(src) and not os.path.exists(to):
+            os.makedirs(os.path.dirname(to), exist_ok=True)
+            shutil.copyfile(src, to)
+            carried.append(name)
+    if carried:
+        print("copied %s into %s/%s for the ticket's agents" % (" and ".join(carried), dest, settings.scratch_dir))
+
+
 def _who(root):
     return tk.git(root, "config", "user.name", check=False) or os.environ.get("USER", "unknown")
 
@@ -186,6 +203,7 @@ def start(root, ticket_id, tier=None, here=False, path=None, paths=None, idea=Fa
         origin = "new branch %s from %s" % (ticket_id, branch if branch != "HEAD" else "detached HEAD")
         tk.git(root, "worktree", "add", "-b", ticket_id, dest, "HEAD")
     print("created worktree %s (%s)" % (dest, origin))
+    _carry_notes(root, dest, settings, ticket_id)
     if os.path.exists(os.path.join(dest, folder)):
         print("%s is already there; nothing scaffolded" % folder)
     else:

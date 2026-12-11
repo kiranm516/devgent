@@ -33,6 +33,21 @@ pass `structure`: add a `Class` column to its scenario table (see "The ticket pa
   `adaptations` columns at the end.
 - New template `docs/agent-work/_templates/idea.md`.
 
+### Notes the driver already has
+
+- New convention: `notes-<id>.md` in the scratch folder holds what the driver brings from a
+  meeting, a chat or their own thinking. The refiner, the scout and the architect (idea mode
+  included) read it when it is there, and take pasted notes or a named file the same way. Notes
+  are leads: a point an agent uses is shown to the driver as a statement to confirm, with where
+  it came from, before it is recorded; a contradiction with the story or the code is a question.
+  Raw notes are never copied into the ticket folder. Prompts only: no gate reads the file.
+- The refiner saves pasted notes as `notes-<id>.md`, records `Notes read:` in the refinement and
+  the source of an answer under `Answered by`.
+- The architect reads `refinement-<id>.md` too, so an idea ticket picks up a refinement done
+  earlier; before, only the scout read it.
+- `./devgent start` copies `notes-<id>.md` and `refinement-<id>.md` from the scratch folder of
+  the checkout it runs in into the new worktree's, and says so. A file already there is kept.
+
 ### Refining a story before the ticket
 
 - New agent `refiner` and skill `story-readiness`: check a story against a definition of ready

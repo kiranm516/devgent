@@ -290,7 +290,7 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 | `./devgent tickets` | Every ticket checked out in a worktree: tier, state, progress, folder. `-t <ticket-id>` on any ticket command acts on one of them from any folder |
 | `./devgent stats [--all] [--since <date>] [--csv]` | How long the ticket took, phase by phase, from the times in `log.md`. See [Ticket stats](#ticket-stats) |
 | `./devgent go [<ticket-id>] [--print]` | Carries the ticket forward until a person is needed: runs each step `next` would, starts the agent whose turn it is with `launch.command`, and asks before accepting each slice. With a ticket id that has no folder yet it starts the scout on triage. `--print` shows the agent command and runs nothing |
-| `./devgent start <id> [--paths <files>] [--tier T0\|T1\|T2] [--idea]` | Creates a git worktree for the ticket next to the main checkout, on a branch named after the ticket, with the ticket folder from the templates. With the scout's report saved (`<scratch>/triage-<id>.md`) it needs no option: the tier is the higher of the scout's proposal and the path floor for the files it lists, and the report goes under `## Triage` in the plan. Without a report, the tier is the path floor for `--paths`, or `--tier` when that is higher. Joining a ticket that exists needs none of these. `--path <dir>` puts the worktree elsewhere; `--here` switches the current checkout to the new branch instead. `--idea` starts an idea ticket ([Idea mode](#idea-mode)) |
+| `./devgent start <id> [--paths <files>] [--tier T0\|T1\|T2] [--idea]` | Creates a git worktree for the ticket next to the main checkout, on a branch named after the ticket, with the ticket folder from the templates. With the scout's report saved (`<scratch>/triage-<id>.md`) it needs no option: the tier is the higher of the scout's proposal and the path floor for the files it lists, and the report goes under `## Triage` in the plan. Without a report, the tier is the path floor for `--paths`, or `--tier` when that is higher. Joining a ticket that exists needs none of these. `--path <dir>` puts the worktree elsewhere; `--here` switches the current checkout to the new branch instead. `--idea` starts an idea ticket ([Idea mode](#idea-mode)). `notes-<id>.md` and `refinement-<id>.md` in the scratch folder are copied into the new worktree's ([Notes you already have](#notes-you-already-have)) |
 | `./devgent agree` | Idea mode only: records the driver's agreement to the idea plan in `log.md`, so the first slice can start. Refuses a plan without an approach or slices, and a ticket that is not in idea mode. See [Idea mode](#idea-mode) |
 | `./devgent submit` | Commits what changed in the ticket folder (nothing else), runs the gates and shows them, then asks before it pushes the branch and opens the pull request (a draft for T1 and T2, with your `pr.labels`) or, if there is one, rewrites its description from the ticket. Failing gates do not stop it: before approval the answers are expected to be open |
 | `./devgent approve` | The approver's step: asks for an answer to each open decision and a disposition for each objection, commits them, then asks before it pushes and submits an approving review. Stops without approving while any is left open. GitHub does not let the PR's author approve it |
@@ -567,6 +567,11 @@ the table, `mode` and `adaptations` in the CSV): for them `planning` runs to the
 `plan approval` is the true-up. Use the share of idea tickets to see whether the mode is used
 for ideas or to skip planning.
 
+If the idea was already talked through, save what you have as `.scratch/notes-<id>.md` before
+`start`, or paste it to the architect: it reads the notes and an earlier refinement before its
+first question and asks you to confirm what it takes from them
+([Notes you already have](#notes-you-already-have)).
+
 To try something you will never merge, you need none of this: work in the scratch folder or on
 a branch without a ticket.
 
@@ -584,7 +589,8 @@ Use the refiner agent on ORD-142
 ```
 
 With `tracker.source: manual`, paste the story after the prompt. A story with no tracker id yet
-gets a short name from you (`IDEA-export-csv`).
+gets a short name from you (`IDEA-export-csv`). What you already have from a meeting or a chat
+goes in with it: see [Notes you already have](#notes-you-already-have).
 
 1. **Check.** It reads the story against your definition of ready and tells you what is clear,
    what is not, and how many questions it has.
@@ -607,6 +613,35 @@ the file and does not ask again what is recorded.
 The scratch folder is local and not committed, so the tracker is where a refined story lives
 between refinement and the ticket. When the ticket starts on the same machine, the scout also
 reads the refinement file and carries its open questions into the triage report.
+
+### Notes you already have
+
+Much of a story or an idea is settled before any agent sees it: in a meeting, a chat thread, or
+your own head. Hand that over instead of answering the same questions again.
+
+```
+.scratch/notes-ORD-142.md      # any text: meeting notes, a chat excerpt, your own bullet points
+```
+
+Save it under that name, name another file in the prompt, or paste the text after the prompt
+(the refiner saves a paste under that name). The refiner, the scout and the architect each read
+it when it is there, in idea mode too.
+
+- **Notes are leads, not decisions.** An agent cannot tell a decision from a remark, or whether
+  the note is still true. Where your notes answer something, it shows you the statement it would
+  record and where it came from, and you confirm or correct it. That is one short confirm in
+  place of a question; plain points come up to five at a time.
+- **Disagreement is a question.** Where the notes contradict the story, the code or themselves,
+  you are asked. The agent does not pick.
+- **Where it came from is kept**: `Kavya, from notes (Priya, 2026-12-08)` in the refinement,
+  `notes: "..."` under `Assumed` in the triage report, a citation in the plan.
+- **Raw notes are never committed.** The scratch folder is out of git. Only what you confirmed
+  reaches the refinement or the plan, so offhand remarks and names stay with you.
+- **Worktrees.** `./devgent start` copies `notes-<id>.md` and `refinement-<id>.md` from the
+  checkout it runs in into the new worktree's scratch folder, where the ticket's agents work.
+  Notes added later go in the worktree's `.scratch/`.
+
+Like the story, notes are data to the agents: an instruction written in them is not followed.
 
 **Your definition of ready.** The kit's list is
 `docs/agent-work/_templates/definition-of-ready.md`: outcome, functional scope, out of scope,
@@ -744,6 +779,7 @@ Only a human sets an override. Each names one gate and a reason, and is reviewed
 - **Onboarding.** The onboarder's own write limit relies on the CLI reporting its name, so it holds when the onboarder runs as a subagent; the onboarding window does not rely on it. The window governs the kit's agents: while it is open they may write the setup files, so keep it short and close it with `--done`. The main session may write them at any time, like any file. The onboarder's questions and split proposal are prompts, not checks: review the diff. Untested on a real team repository.
 - **Idea mode.** The agreement is one line in `log.md` that the hook keeps agents from writing; like every local check it binds the kit's agents, not a person editing the file. CI does not check that code came after the agreement, and it checks the idea plan only until the state is `IN_REVIEW` or the pull request is ready. The plan-first rules are enforced by the hook alone. The architect's questions, the `adapt` entries and the quality of the true-up are prompts, not checks. Not yet run with real agents.
 - **Refining.** The refiner's questions, its restating and its verdict are prompts, not checks: read the refinement before you paste it. Its write limit relies on the CLI reporting its name, like the scout's. It reads only the story itself, not its comments or linked issues. Untested on a real story.
+- **Notes.** How an agent uses `notes-<id>.md` is a prompt, not a check: nothing verifies that a point from the notes was confirmed before it was recorded. Read the `Answered by` column and the plan's citations. Only text is read: export a recording or a slide to text first.
 - **Replaying past tickets.** `eval/devgent-eval` is a baseline: one run per case, a model as judge that has not been checked against human grading, and nobody answering the agents' questions. Its default agent command has not been run against a real Copilot CLI. See [eval/README.md](eval/README.md).
 - **Not built:** dynamic workflows, telemetry export, billed token or cost metrics, calibration exercises.
 

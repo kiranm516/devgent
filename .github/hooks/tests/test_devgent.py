@@ -1445,6 +1445,23 @@ Validate in the service; the controller stays as it is.
         self.assertIsNone(self.pre("edit", {"path": ".scratch/triage-XYZ-8.md"}, agentName="scout"))
         self.assertIn("role", self.pre("edit", {"path": "README.md"}, agentName="scout"))
 
+    def test_start_carries_the_notes_and_the_refinement_into_the_worktree(self):
+        self.git("checkout", "-q", "main")
+        self.write(".scratch/notes-XYZ-7.md", "sync 3 Dec: CSV first\n")
+        self.write(".scratch/refinement-XYZ-7.md", "# Refinement: XYZ-7\n")
+        self.write(".scratch/notes-XYZ-8.md", "another ticket\n")
+        text, wt = self.start("XYZ-7", "T1")
+        self.assertIn("copied notes-XYZ-7.md and refinement-XYZ-7.md into", text)
+        with open(os.path.join(wt, ".scratch", "notes-XYZ-7.md")) as fh:
+            self.assertEqual(fh.read(), "sync 3 Dec: CSV first\n")
+        self.assertTrue(os.path.exists(os.path.join(wt, ".scratch", "refinement-XYZ-7.md")))
+        self.assertFalse(os.path.exists(os.path.join(wt, ".scratch", "notes-XYZ-8.md")))
+        self.assertNotIn(".scratch", self.git("-C", wt, "status", "--porcelain") or "")
+        # nothing to carry: nothing said; and the agents may write notes in scratch with no ticket
+        text, _ = self.start("XYZ-9", "T0")
+        self.assertNotIn("copied", text)
+        self.assertIsNone(self.pre("create", {"path": ".scratch/notes-ORD-142.md"}, agentName="refiner"))
+
     def test_go_takes_a_new_ticket_from_triage_to_the_architect(self):
         self.git("checkout", "-q", "main")
         launched = []

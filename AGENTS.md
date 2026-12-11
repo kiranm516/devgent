@@ -36,7 +36,7 @@ or credentials) apply to every agent.
   the slices are built, and the full plan is approved before review.
   An agent never approves, merges, force-pushes, deploys, or writes an `override` entry.
 - **One slice at a time.** When a slice is awaiting review, wait.
-- **Stay in your role.** scout: reads, and writes only its triage report in the scratch folder. refiner: the same, its refinement only. architect: the ticket folder only. implementer: the
+- **Stay in your role.** scout: reads, and writes only its triage report in the scratch folder. refiner: the same, its refinement and the driver's notes as given. architect: the ticket folder only. implementer: the
   active slice's paths only. reviewer: `review.md` only.
 - **Never assume an unknown contract.** Record it as an open question with an owner. Link every
   finding to evidence (`path:line`).

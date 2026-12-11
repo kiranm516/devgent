@@ -747,8 +747,26 @@ cd ../orders.worktrees/IDEA-export
 ./devgent go                           # starts the architect on the approach
 ```
 
-**Ideate (driver, architect).** The architect asks one question at a time and offers
-approaches:
+The team talked this through last week. The driver saved the notes before `start` as
+`.scratch/notes-IDEA-export.md`, and `start` copied them into the worktree:
+
+```
+Export sync 3 Dec (Kavya, Ravi, me)
+- CSV first, Excel later if someone asks
+- Ravi: do it in the request, a job is overkill for now
+- cancelled orders: not decided
+```
+
+**Ideate (driver, architect).** The architect reads the notes first and asks for a confirm, not
+for the same answers again:
+
+```
+From your notes I take: the export is CSV only, Excel is out of scope for now. Confirm, or correct it.
+Open in your notes: whether cancelled orders are exported. I will list it under "Decide as we build".
+Your notes prefer running it in the request. I checked that against the code:
+```
+
+Then it asks one question at a time and offers approaches, the one from the notes among them:
 
 ```
 Q-01: Where should the export run?

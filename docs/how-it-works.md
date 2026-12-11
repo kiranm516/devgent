@@ -62,6 +62,9 @@ Two routes sit next to the main path, for work that is not ready for it yet.
 ready, asks the driver one question at a time and records each answer as a statement the driver
 confirmed. What nobody present can answer becomes an open question with someone who can. It
 needs no ticket folder and changes no code ([Refining a story](../README.md#refining-a-story)).
+Notes from a meeting or a chat go in as `.scratch/notes-<id>.md`: each point the agent uses comes
+back as a statement to confirm, never as a fact it took on its own
+([Notes you already have](../README.md#notes-you-already-have)).
 
 ![Refining a story: check it against the definition of ready, ask, answer, restate and confirm, until the refined story is saved](diagrams/refining.svg)
 
