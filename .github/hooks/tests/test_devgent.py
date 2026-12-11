@@ -131,11 +131,14 @@ class ConfigTest(unittest.TestCase):
                                      .replace("source_trailer:", 'source_trailer: "AI-Codegen-Source: devgent {agent} (Agent Mode)"')
                                      .replace("labels: []", "labels: [AI-Adoption]")
                                      .replace("  reviewer:\n", "  reviewer: gpt-5 (preview)\n")
-                                     .replace("source: manual\n  # The Jira", "source: atlassian-mcp\n  # The Jira")
+                                     .replace("tracker:\n  source: manual", "tracker:\n  source: atlassian-mcp")
                                      .replace("acceptance_field:", "acceptance_field: customfield_10175"))
         self.assertEqual((tuned.ai_trailer, tuned.pr_labels, tuned.models),
                          (("Assisted-By", "copilot"), ["AI-Adoption"], {"reviewer": "gpt-5 (preview)"}))
         self.assertEqual((tuned.ticket_source, tuned.acceptance_field), ("atlassian-mcp", "customfield_10175"))
+        self.assertIsNone(tuned.tracker_site)
+        sited = config.load_settings(REPO, good.replace("  site:\n", "  site: acme.atlassian.net\n"))
+        self.assertEqual(sited.tracker_site, "acme.atlassian.net")
         self.assertEqual(tuned.ai_trailers("implementer"),
                          ["Assisted-By: copilot", "AI-Codegen-Source: devgent implementer (Agent Mode)"])
         self.assertEqual(tuned.ai_trailers()[1], "AI-Codegen-Source: devgent <your agent name> (Agent Mode)")
@@ -144,7 +147,7 @@ class ConfigTest(unittest.TestCase):
                     good.replace("source_trailer:", "source_trailer: Agent Mode"),
                     good.replace("source_trailer:", 'source_trailer: "AI-Codegen-Source: {role}"'),
                     good.replace("source_trailer:", 'source_trailer: "AI-Codegen: yes"'),
-                    good.replace("source: manual\n  # The Jira", "source: jira\n  # The Jira"),
+                    good.replace("tracker:\n  source: manual", "tracker:\n  source: jira"),
                     good.replace("labels: []", "labels: AI-Adoption"),
                     good.replace("labels: []", "labels: ['a\" ; rm -rf x']"),
                     good.replace("labels: []", "labels: ['$(id)']"),
@@ -1409,6 +1412,16 @@ Validate in the service; the controller stays as it is.
             with self.assertRaises(flow.FlowError) as ctx:
                 flow._launch(self.root, self.settings, "scout", "Triage.")
         self.assertIn("launch.command", str(ctx.exception))
+        # Windows: a bare name is resolved to the npm shim, whose arguments go through cmd.exe
+        real = flow.shutil.which
+        self.addCleanup(setattr, flow.shutil, "which", real)
+        flow.shutil.which = lambda name: "C:\\npm\\copilot.CMD" if name == "copilot" else None
+        self.assertEqual(flow._runnable(["copilot", "-i", 'Say "hi"\n  and go'], windows=True),
+                         ["C:\\npm\\copilot.CMD", "-i", "Say 'hi' and go"])
+        self.assertEqual(flow._runnable(["copilot", "-i", 'Say "hi"'], windows=False),
+                         ["C:\\npm\\copilot.CMD", "-i", 'Say "hi"'])
+        self.assertEqual(flow._runnable(["missing", "x"], windows=True), ["missing", "x"])
+        flow.shutil.which = real
         with self.assertRaises(config.ConfigError):
             config.load_settings(self.root, "tier_rules: []\nlaunch:\n  command: copilot --agent {agent}\n")
         # no ticket yet: go starts the scout and names the next command
@@ -1461,6 +1474,28 @@ Validate in the service; the controller stays as it is.
         text, _ = self.start("XYZ-9", "T0")
         self.assertNotIn("copied", text)
         self.assertIsNone(self.pre("create", {"path": ".scratch/notes-ORD-142.md"}, agentName="refiner"))
+
+    def test_go_runs_the_scout_first_on_a_ticket_started_without_a_report(self):
+        self.git("checkout", "-q", "main")
+        _, wt = self.start("XYZ-7", "T1")
+        launched = []
+
+        def agent(root, settings, role, task, show_only=False):
+            launched.append((role, task))
+            if role == "scout":
+                with open(os.path.join(root, ".scratch", "triage-XYZ-7.md"), "w") as fh:
+                    fh.write(self.TRIAGE)
+
+        real, flow._launch = flow._launch, agent
+        self.addCleanup(setattr, flow, "_launch", real)
+        os.makedirs(os.path.join(wt, ".scratch"), exist_ok=True)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            flow.go(wt)
+        self.assertEqual(launched, [
+            ("scout", "Triage ticket XYZ-7 and save your report as .scratch/triage-XYZ-7.md."),
+            ("architect", "Write the plan for ticket XYZ-7 from the scout's report under `## Triage`.")])
+        self.assertIn("put the scout's report (.scratch/triage-XYZ-7.md) under `## Triage`", out.getvalue())
+        self.assertIn("orders are never cancelled", tk.resolve_ticket(wt, self.settings).plan().sections["triage"])
 
     def test_go_takes_a_new_ticket_from_triage_to_the_architect(self):
         self.git("checkout", "-q", "main")

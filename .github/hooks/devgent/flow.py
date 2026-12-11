@@ -516,8 +516,13 @@ def next_action(root, settings, ticket, plan, log, approval):
             # the plan comes first; the challenge is the reviewer's, in a session of its own
             turn = ("reviewer", "Challenge the plan of ticket %s." % ticket.id)
             if any(not e.startswith("review.md") for e in authors):
-                turn = ("architect", "Write the plan for ticket %s. If `## Triage` is empty, ask the driver "
-                                     "for the scout's report first." % ticket.id)
+                turn = ("architect", "Write the plan for ticket %s. `## Triage` is empty: put the scout's "
+                                     "report from %s/triage-%s.md under it first."
+                        % (ticket.id, settings.scratch_dir, ticket.id))
+                if triage_report(root, settings, ticket.id) is None:
+                    # started without a report: the scout comes first, and `go` pastes what it saves
+                    turn = ("scout", "Triage ticket %s and save your report as %s/triage-%s.md."
+                            % (ticket.id, settings.scratch_dir, ticket.id))
                 if plan.sections.get("triage"):
                     turn = ("architect", "Write the plan for ticket %s from the scout's report under "
                                          "`## Triage`." % ticket.id)
@@ -1026,6 +1031,20 @@ def tickets(root):
     return 0
 
 
+def _runnable(argv, windows=os.name == "nt"):
+    """`argv` with its program resolved on PATH. Windows starts only an .exe from a bare name, and
+    an npm-installed CLI is a `copilot.cmd`, so the name is looked up the way a shell would. A
+    batch file gets its arguments through cmd.exe, which cannot carry a double quote or a line
+    break inside one: those become a single quote and a space."""
+    found = shutil.which(argv[0])
+    if not found:
+        return argv
+    rest = argv[1:]
+    if windows and found.lower().endswith((".cmd", ".bat")):
+        rest = [re.sub(r"\s*[\r\n]+\s*", " ", part).replace('"', "'") for part in rest]
+    return [found] + rest
+
+
 def _launch(root, settings, role, task, show_only=False):
     """Start `role` on `task` in its own session, in the ticket's worktree. DEVGENT_ROLE makes
     the hook hold that session to the role even when the CLI does not report the agent."""
@@ -1035,7 +1054,7 @@ def _launch(root, settings, role, task, show_only=False):
     if show_only:
         return 0
     try:
-        return subprocess.call(argv, cwd=root, env=dict(os.environ, DEVGENT_ROLE=role))
+        return subprocess.call(_runnable(argv), cwd=root, env=dict(os.environ, DEVGENT_ROLE=role))
     except OSError as exc:
         raise FlowError("cannot start `%s` (%s). Set `launch.command` in %s to how an agent session starts "
                         "on this machine, or hand the task above to the %s agent yourself"
@@ -1072,6 +1091,11 @@ def go(root, ticket_id=None, show_only=False):
     last = None
     for _ in range(50):  # a ticket has far fewer steps; this only stops a loop that cannot end
         plan, log = ticket.plan(), ticket.log()
+        report = triage_report(root, settings, ticket.id)
+        if (report and plan is not None and not plan.sections.get("triage") and not show_only
+                and _paste_triage(root, ticket, report[1])):
+            print("put the scout's report (%s) under `## Triage` in %s" % (report[0], ticket.rel("plan.md")))
+            plan = ticket.plan()
         approval = _approval(root, ticket, plan, log)
         action, text = next_action(root, settings, ticket, plan, log, approval)
         if action is None or action == last:  # a person's turn, or the last step moved nothing

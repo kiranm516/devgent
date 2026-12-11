@@ -7,8 +7,26 @@ update never requires one unless this file says so.
 
 ## Unreleased
 
-Settings: none required. A plan already in flight must name a class on every scenario row to
-pass `structure`: add a `Class` column to its scenario table (see "The ticket page" below).
+Settings: with `tracker.source: atlassian-mcp`, set the new `tracker.site`. Otherwise none
+required. A plan already in flight must name a class on every scenario row to pass `structure`:
+add a `Class` column to its scenario table (see "The ticket page" below).
+
+### Ticket fetch
+
+- New setting `tracker.site`: your Jira site (`yourcompany.atlassian.net`) or its cloud id. The
+  Atlassian MCP server's `getJiraIssue` needs it as `cloudId`; without it the scout guessed (it
+  tried the GitHub organisation's name) and the fetch failed. The scout and the refiner pass it,
+  and ask the driver instead of guessing when it is empty. `doctor` warns when
+  `tracker.source` is `atlassian-mcp` and `tracker.site` is empty.
+
+### Fixes
+
+- `./devgent go` starts the agent on Windows when the CLI is an npm shim (`copilot.cmd`). It
+  failed with "cannot start `copilot` (FileNotFoundError)" because Windows starts only an `.exe`
+  from a bare name; the program is now looked up on `PATH` the way a shell does.
+- `./devgent go` on a ticket started without the scout's report (`start --paths` or `--tier`)
+  starts the scout first, puts the report it saves under `## Triage`, and carries on with the
+  architect. It used to start the architect, which could only ask for the report.
 
 ### Idea mode
 

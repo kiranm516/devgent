@@ -102,6 +102,9 @@ class Doctor:
         if loaded and loaded.ticket_source == "atlassian-mcp":
             self.add(INFO, "tracker.source is atlassian-mcp: configure the Atlassian MCP server in Copilot "
                            "under the name `atlassian`; the scout only reads tickets through it")
+            if not loaded.tracker_site:
+                self.add(WARN, "tracker.site is empty, so the agents do not know which Jira site to read from",
+                         "set `tracker.site` in %s, e.g. yourcompany.atlassian.net" % config.SETTINGS_PATH)
         if loaded and not loaded.production_hosts:
             self.add(WARN, "production_hosts is empty, so no production endpoint is blocked",
                      "list your production host names in %s" % config.SETTINGS_PATH)

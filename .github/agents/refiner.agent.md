@@ -28,7 +28,9 @@ evidence and carry on.
 ## Getting the story
 
 Read `tracker` in `.github/devgent.yml`. With `source: atlassian-mcp`, fetch the story the driver
-names with `getJiraIssue`, and ask for the field in `tracker.acceptance_field` too if one is set.
+names with `getJiraIssue`: the story id is its `issueIdOrKey` and `tracker.site` is its `cloudId`.
+Ask for the field in `tracker.acceptance_field` too if one is set. If `tracker.site` is empty, or
+the fetch fails, do not guess a site: tell the driver what failed and ask for the story or the site.
 With `source: manual`, or if the tool is not available, ask the driver to paste the story. A
 story with no tracker id yet gets a short name from the driver (`IDEA-export-csv`).
 

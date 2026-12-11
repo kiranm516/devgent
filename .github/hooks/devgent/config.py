@@ -41,7 +41,7 @@ KNOWN = {
     "slice": ("max_production_lines", "production_paths", "test_paths"),
     "review": ("max_plan_objections", "max_fix_rounds"),
     "ai_share": ("trailer", "source_trailer"), "pr": ("labels",), "models": ROLES, "scratch": ("dir",),
-    "tracker": ("source", "acceptance_field"), "launch": ("command",),
+    "tracker": ("source", "site", "acceptance_field"), "launch": ("command",),
     "investigation": ("dir", "source", "timezone", "correlation", "app_packages", "redact"),
 }
 
@@ -263,6 +263,7 @@ class Settings:
             self.ticket_source = tracker["source"]
             self.scratch_dir = str(data["scratch"]["dir"]).strip().rstrip("/")
             self.acceptance_field = str(tracker.get("acceptance_field") or "").strip() or None
+            self.tracker_site = str(tracker.get("site") or "").strip() or None
             self.max_objections = int(data["review"]["max_plan_objections"])
             self.max_fix_rounds = int(data["review"]["max_fix_rounds"])
             self.wip = dict(data.get("wip") or {})

@@ -85,6 +85,9 @@ models:
 # in your Copilot MCP settings under the name `atlassian`). Read-only: it never writes to Jira.
 tracker:
   source: manual
+  # Your Jira site, e.g. yourcompany.atlassian.net (or its cloud id). The Atlassian MCP server
+  # needs it with every fetch; without it the agent has to ask you for it.
+  site:
   # The Jira field that holds the acceptance criteria, if it is not in the description,
   # e.g. customfield_10175.
   acceptance_field:
