@@ -57,7 +57,7 @@ Each of them still works on its own.
 | --- | --- | --- |
 | Driver | the developer running Copilot CLI | Starts the ticket, hands work to the agents (or lets `./devgent go` do it), accepts each slice |
 | Approver | another human | Answers the decisions, dispositions the objections, approves the plan and later the diff on GitHub |
-| `refiner` | agent | Before a ticket starts: checks the story against the definition of ready, asks guided questions and records the confirmed answers. Writes only its refinement, in the scratch folder ([Refining a story](../README.md#refining-a-story)) |
+| `refiner` | agent | Before a ticket starts: checks the story against the definition of ready, asks guided questions and records the confirmed answers. Reads the driver's notes if there are any. Writes only its refinement, and pasted notes as given, in the scratch folder ([Refining a story](../README.md#refining-a-story)) |
 | `scout` | agent | Reads the code and the ticket, proposes a tier. Writes only its report, in the scratch folder. |
 | `architect` | agent | Writes `plan.md` |
 | `reviewer` | agent | Challenges the plan, then reviews the diff, in `review.md` |

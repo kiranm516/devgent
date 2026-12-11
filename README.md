@@ -612,7 +612,9 @@ the file and does not ask again what is recorded.
 
 The scratch folder is local and not committed, so the tracker is where a refined story lives
 between refinement and the ticket. When the ticket starts on the same machine, the scout also
-reads the refinement file and carries its open questions into the triage report.
+reads the refinement file and carries its open questions into the triage report, `./devgent
+start` copies the file into the ticket's worktree, and the architect reads it there, so an idea
+ticket with no scout pass picks it up too.
 
 ### Notes you already have
 

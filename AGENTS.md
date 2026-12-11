@@ -24,7 +24,7 @@ or credentials) apply to every agent.
    which gives the ticket its own git worktree on a branch named after it. Work only inside
    that worktree; another ticket's worktree is another repository to you.
    Three exceptions need no ticket: the refiner (a story made clear before planning, written
-   only as its refinement in the scratch folder), the investigator (a reported issue, written only in
+   only as its refinement, and the driver's notes as given, in the scratch folder), the investigator (a reported issue, written only in
    `.investigations/<id>/`) and the onboarder (this repository's setup: the conventions file,
    `.github/devgent.yml`, CODEOWNERS, path-specific instructions, the repository's own skills and
    `docs/`, only while a person has opened onboarding with `./devgent onboard`).

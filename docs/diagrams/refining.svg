@@ -100,5 +100,5 @@
 <text x="107" y="487" font-size="12.5" fill="#5f6b7a">Pastes the draft into the tracker and sends the open questions. The refiner posts nothing.</text>
 <rect x="36" y="498" width="48.8" height="22" rx="11.0" fill="#e6f0fb" stroke="#3b82c4" stroke-width="1"/>
 <text x="60.4" y="513.1" font-size="11" fill="#1d4f80" text-anchor="middle" font-weight="600">scout</text>
-<text x="100" y="513" font-size="12.5" fill="#5f6b7a">Reads the refinement at triage and carries its open questions into the report. Run the refiner again when answers arrive.</text>
+<text x="100" y="513" font-size="12.5" fill="#5f6b7a">Reads the refinement and your notes at triage; the architect reads both too. Run the refiner again when answers arrive.</text>
 </svg>

@@ -90,7 +90,7 @@ ROLE_RULES = (
     ("onboarder", lambda p, f, s: onboard.setup_file(p, s),
      "the onboarder writes only the setup files: .github/copilot-instructions.md, .github/devgent.yml, "
      "CODEOWNERS, .github/instructions/, the repository's own skills and docs/"),
-    ("refiner", lambda p, f, s: False, "the refiner writes only its refinement, in the scratch folder"),
+    ("refiner", lambda p, f, s: False, "the refiner writes only its refinement and the driver's notes, in the scratch folder"),
 )
 RAW_LOGS = ("raw logs are not redacted: read them through `./devgent logs digest|show|grep|trace`, "
             "which redact what they print")
