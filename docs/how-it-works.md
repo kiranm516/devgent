@@ -54,6 +54,11 @@ are what hold when an agent does not follow them.
 
 The [gates table](../README.md#gates) in the README lists each rule and where it is checked.
 
+The driver does not need to know any of this to begin: `./devgent go <id>` starts whoever is due
+and stops where a person is needed. The scout's report suggests a route (a plain ticket, refining
+first, idea mode, an investigation) and `go` offers it. `./devgent guide brief` or `full` sets how
+much the agents explain, for that driver alone; it changes prompts and no rule.
+
 ## 4. Beside the path
 
 Two routes sit next to the main path, for work that is not ready for it yet.

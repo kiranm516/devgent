@@ -23,6 +23,9 @@ Every day
                                  a design (your thoughts on the approach) or a note. `-` reads
                                  pasted text; -t names a ticket that is not started yet; with
                                  nothing to add it lists them
+  guide [brief|full|off]         how much the agents explain and how they ask, for you alone:
+                                 brief batches the questions with a recommended answer each,
+                                 full spells out the reasons and the next command. No gate reads it
   agree                          the driver agrees to the plan, so building can start: to the idea
                                  plan in idea mode, and to the full plan where the driver approves
                                  plans (`approval.plan: driver`), after answering what is open
@@ -94,6 +97,9 @@ COMMANDS = (
           "add ORD-100 --as ticket    # a related ticket, for an agent to fetch",
           "add - --as design --name approach -t ORD-142    # paste text; the ticket is not started yet",
           "add    # list them", "add --remove payments-api.yml"]),
+        ("guide", "how much the agents explain and how they ask, for you alone (no gate reads it)",
+         ["guide", "guide brief    # fewer questions, batched, each with a recommended answer",
+          "guide full     # the reasons and the next command spelled out", "guide off"]),
         ("agree", "agree to the plan so the first slice can start: the idea plan in idea mode, the full plan "
                   "where the driver approves plans (`approval.plan: driver`)", ["agree"]),
         ("go", "carry the ticket forward: run each step that is due and start the agent whose turn it is",
@@ -223,6 +229,8 @@ def _parser():
     p.add_argument("--base", help="ref to compare with (default: the default branch)")
     p.add_argument("--head", default="HEAD")
     sub.add_parser("models")
+    p = sub.add_parser("guide")
+    p.add_argument("level", nargs="?", choices=sorted(flow.GUIDES) + ["off"])
     p = sub.add_parser("add")
     p.add_argument("source", nargs="?", help="a file, `-` for text you paste, or a related ticket's id")
     p.add_argument("--as", dest="kind", choices=refs.KINDS,
@@ -467,6 +475,8 @@ def main(argv=None):
         return flow.tickets(root)
     if args.cmd == "add":
         return _add(root, args)
+    if args.cmd == "guide":
+        return flow.set_guide(root, args.level)
     if args.cmd == "go":
         if args.triage:
             try:

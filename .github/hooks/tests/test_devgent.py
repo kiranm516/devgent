@@ -1729,6 +1729,76 @@ Validate in the service; the controller stays as it is.
         self.assertIn("from the scout's report under `## Triage`", launched[-1][2])
         self.assertIn("the plan is not ready for approval", text)
 
+    def test_go_offers_the_route_the_scout_suggests(self):
+        self.git("checkout", "-q", "main")
+        self.assertEqual(flow.triage_route(self.TRIAGE), ("ticket", ""))
+        self.assertEqual(flow.triage_route("Proposed tier: T1\nRoute: refine (no acceptance criteria)\n"),
+                         ("refine", "no acceptance criteria"))
+        self.assertEqual(flow.triage_route("**Route:** Idea - found by trying")[0], "idea")
+        launched = []
+        real, flow._launch = flow._launch, lambda root, settings, role, task, show_only=False: launched.append(role)
+        self.addCleanup(setattr, flow, "_launch", real)
+
+        def go(route, replies):
+            self.write(".scratch/triage-XYZ-7.md", self.TRIAGE.replace("\n", "\nRoute: %s\n" % route, 1))
+            del launched[:]
+            return self.conduct(lambda root: flow.go(root, "XYZ-7"), replies)[2]
+        # refine: a yes starts the refiner, which needs no ticket; the start is still asked for
+        text = go("refine (no acceptance criteria)", ["y", "n"])
+        self.assertIn("making the story clear before it is planned (no acceptance criteria)", text)
+        self.assertEqual(launched, ["refiner"])
+        self.assertFalse(os.path.exists(os.path.join(self.worktrees, "XYZ-7")))
+        # a story that was refined already is not offered again
+        self.write(".scratch/refinement-XYZ-7.md", "# Refinement\n")
+        self.assertNotIn("refiner", go("refine", ["n"]))
+        # investigate: nothing is started unless the driver says so
+        text = go("investigate (no reproduction)", ["n"])
+        self.assertIn("next: `./devgent investigate XYZ-7`", text)
+        self.assertEqual(launched, [])
+        # idea: a no falls back to the normal ticket question, a yes starts in idea mode
+        self.assertIn("next: read the report", go("idea (found by trying)", ["n", "n"]))
+        text = go("idea (found by trying)", ["y"])
+        dest = os.path.join(self.worktrees, "XYZ-7")
+        self.assertTrue(tk.Ticket(dest, self.settings, "XYZ-7").plan().idea)
+        self.assertEqual(launched, ["architect"])
+
+    def test_guidance_is_the_drivers_own_and_reaches_only_the_prompt(self):
+        self.addCleanup(os.environ.pop, "DEVGENT_GUIDE", None)
+        os.environ.pop("DEVGENT_GUIDE", None)
+        self.ticket(log=self.APPROVED_LOG)
+        flow.slice_step(self.root, "start", "S-01")
+        self.assertIsNone(flow.guide(self.root))
+        before = self.git("status", "--porcelain")
+        code, text = self.run_cli("guide", "brief")
+        self.assertIn("guidance: brief", text)
+        self.assertEqual((flow.guide(self.root), self.git("status", "--porcelain")), ("brief", before))  # kept in .git
+        self.assertIn("guidance      brief", self.run_cli("status")[1])
+        text = self.conduct(lambda root: flow.go(root, show_only=True), approved=True)[2]
+        self.assertIn("Build slice S-01 of ticket ABC-1. The driver asked for brief guidance", text)
+        # the environment comes first, `off` removes it, and an agent does not set it
+        os.environ["DEVGENT_GUIDE"] = "full"
+        self.assertEqual(flow.guide(self.root), "full")
+        del os.environ["DEVGENT_GUIDE"]
+        self.assertIn("guidance: off", self.run_cli("guide", "off")[1])
+        self.assertNotIn("guidance", self.conduct(lambda root: flow.go(root, show_only=True), approved=True)[2])
+        self.assertIn("dangerous-action", self.pre("bash", {"command": "./devgent guide brief"}))
+        self.assertIsNone(self.pre("bash", {"command": "./devgent guide"}))
+
+    def test_go_shows_what_a_slice_changed_before_it_asks(self):
+        self.origin()
+        self.ticket(log=self.APPROVED_LOG)
+        flow.slice_step(self.root, "start", "S-01")
+        self.slice_commit(self.SRC, 10)
+        flow.slice_step(self.root, "review", "S-01", message="done")
+        shown = []
+        real, flow.subprocess.call = flow.subprocess.call, lambda argv, **kw: shown.append(argv) or 0
+        self.addCleanup(setattr, flow.subprocess, "call", real)
+        code, _, text = self.conduct(flow.go, ["d", "n"], approved=True)
+        self.assertIn("src/main/java/app/OrderService.java | 10 +", text)  # the files, before the question
+        self.assertEqual(len(shown), 1)  # `d` showed the whole diff once
+        self.assertIn("-p", shown[0])
+        self.assertEqual(tk.Ticket(self.root, self.settings, "ABC-1").log().slice_status, {"S-01": "awaiting-review"})
+
     # ---- discover, resume, stats ---------------------------------------------
 
     def test_log_entries_carry_a_time_and_old_ones_still_parse(self):

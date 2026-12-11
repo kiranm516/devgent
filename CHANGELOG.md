@@ -32,6 +32,22 @@ add a `Class` column to its scenario table (see "The ticket page" below).
   `driver`.
 - `./devgent stats` times planning up to the agreement and shows it as `plan agreed`.
 
+### One way in, for any driver
+
+- The scout's report carries a `Route:` line: `ticket`, `refine`, `idea` or `investigate`, with
+  a few words on why. `./devgent go <id>` offers it before the ticket is started: refining
+  starts the refiner first, idea starts the ticket in idea mode, investigate names
+  `./devgent investigate`. Each is a yes or no of the driver's; a report without the line is a
+  normal ticket, as before.
+- New: `./devgent guide brief|full|off` sets how much the agents `go` starts explain and how
+  they ask, for the driver alone. `brief`: only what the driver alone can answer, the rest in
+  one list with a recommended answer each, a short report. `full`: why each question matters,
+  and what happened and the next command at every stop. It is kept in `.git`, never committed
+  (`DEVGENT_GUIDE` sets it for one shell), `./devgent status` shows it, and it is one sentence
+  in the agent's task: no gate reads it. Agents cannot set it.
+- `./devgent go` shows what a slice's commits changed (files and line counts) before it asks
+  `Accept S-01 and go on? [y/N/d]`; `d` shows the whole diff and asks again.
+
 ### References
 
 - New: `./devgent add <file> --as spec|ticket|design|note` hands a ticket's agents what the

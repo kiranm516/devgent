@@ -59,6 +59,7 @@ DANGEROUS = [
     ("sending the ticket to GitHub or approving it, which a person confirms",
      _DEVGENT + r"(go|next|submit|approve|agree|ready)\b"),
     ("handing the agents a reference, which the driver does", _DEVGENT + r"add\b"),
+    ("changing the driver's guidance level", _DEVGENT + r"guide\s+[\"']?(brief|full|off)\b"),
     ("opening onboarding", _DEVGENT + r"onboard\b(?!\s+--report\s*$)"),
     ("reopening an accepted slice", _DEVGENT + r"slice\b%s--reopen\b" % _SEG),
     ("writing a human-only log entry",

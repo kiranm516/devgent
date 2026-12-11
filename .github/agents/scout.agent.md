@@ -63,11 +63,24 @@ If `refs-<ticket-id>/index.md` exists in the scratch folder, the driver handed o
    - T2: new downstream integration, auth or security change, migration, event contract,
      breaking API change, sensitive data.
    When in doubt, propose the higher tier. Only a human may lower a tier.
+5. Suggest a route, for the driver to take or leave. `./devgent go` offers it before the ticket
+   is started:
+   - `ticket`: the work is clear enough to plan. The usual case, and the one to choose when in
+     doubt.
+   - `refine`: the story cannot be planned yet: no outcome or acceptance criteria, or your
+     `Unknown` list holds questions only the product side can answer. Not for a story with a
+     `refinement-<ticket-id>.md` already.
+   - `idea`: the outcome is clear but the approach can only be found by building (an
+     exploration, a spike, "see what works").
+   - `investigate`: a reported failure with no reproduction and no known cause: it needs a
+     diagnosis from logs before a fix can be planned.
+   Give the reason in a few words. You never start a route yourself.
 
 ## Report format
 
 ```
 Proposed tier: T1 (path floor: T1, rule public-api on OrderController.java)
+Route: ticket (<a few words on why; or refine, idea, investigate>)
 Why: <one or two sentences>
 
 Files likely to change
@@ -85,8 +98,8 @@ Unknown (questions, with a suggested owner)
 ```
 
 Every finding links to evidence. An unknown is a question, never an invented contract or behaviour.
-The driver confirms the tier; you do not. Keep the first line and the `Files likely to change`
-list exactly in this shape, one path per bullet and nothing else on the line: `./devgent start`
+The driver confirms the tier and the route; you do not. Keep the first line, the `Route:` line
+and the `Files likely to change` list exactly in this shape, one path per bullet and nothing else on the line: `./devgent start`
 reads the tier and the files from them.
 
 Save the report as `triage-<ticket-id>.md` in the scratch folder (`scratch.dir` in

@@ -90,6 +90,66 @@ def triage_report(root, settings, ticket_id):
     return rel, text, tier.group(1) if tier else None, files
 
 
+ROUTES = ("ticket", "refine", "idea", "investigate")
+
+
+def triage_route(text):
+    """(route, why) from the `Route:` line of the scout's report: what the scout suggests doing
+    with the work before a ticket is started. A report without the line is a normal ticket."""
+    m = re.search(r"(?im)^\W*Route\W+(%s)\b[\s:,.()-]*(.*?)\)?\s*$" % "|".join(ROUTES), text or "")
+    return (m.group(1).lower(), m.group(2).strip()) if m else ("ticket", "")
+
+
+# How much an agent explains and how it asks: the driver's own preference, kept out of git.
+# It changes prompts only: no gate, check or rule reads it.
+GUIDES = {
+    "brief": "The driver asked for brief guidance: ask only what they alone can answer, put the questions that "
+             "remain in one list, each with the answer you recommend, so one reply accepts or changes them, and "
+             "report in a few lines. Nothing counts as confirmed that they did not confirm, and every check and "
+             "rule applies as always.",
+    "full": "The driver asked for full guidance: before a question, say in a sentence why it matters and what "
+            "you would choose; when you stop or a gate refuses you, say what happened, why the rule is there "
+            "and the exact command that comes next; end by saying what happens next and who does it.",
+}
+
+
+def guide(root):
+    """The driver's guidance level, `brief` or `full`, or None: DEVGENT_GUIDE, else what
+    `./devgent guide` saved for this repository (in .git, shared by its worktrees)."""
+    level = os.environ.get("DEVGENT_GUIDE", "").strip().lower()
+    if not level:
+        try:
+            with open(os.path.join(tk.state_dir(root), "guide"), encoding="utf-8") as fh:
+                level = fh.read().strip().lower()
+        except (OSError, tk.GitError):
+            level = ""
+    return level if level in GUIDES else None
+
+
+def set_guide(root, level=None):
+    """`./devgent guide [brief|full|off]`: show or save the driver's guidance level."""
+    path = os.path.join(tk.state_dir(root), "guide")
+    if level in GUIDES:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(level + "\n")
+    elif level == "off":
+        if os.path.exists(path):
+            os.remove(path)
+    elif level:
+        raise FlowError("guidance is one of: %s, off" % ", ".join(sorted(GUIDES)))
+    now = guide(root)
+    print("guidance: %s" % (now or "off (each agent asks and reports as its own file says)"))
+    if now:
+        print("  every agent `./devgent go` starts is told: %s" % GUIDES[now])
+    if os.environ.get("DEVGENT_GUIDE", "").strip():
+        print("  DEVGENT_GUIDE is set in this shell and comes first")
+    if not level:
+        print("  `./devgent guide brief` for fewer, batched questions; `full` for the reasons and the next "
+              "command spelled out; `off` for neither. It is yours alone: kept in .git, never committed, and "
+              "no gate reads it")
+    return 0
+
+
 def _paste_triage(root, ticket, text):
     """Put the scout's report under `## Triage` in a scaffolded plan.md, in place of the comment."""
     path = os.path.join(root, ticket.rel("plan.md"))
@@ -702,6 +762,8 @@ def status(root):
     print("state         %s" % (log.state or "unknown (line 1 of log.md must be `state: ...`)"))
     print("tier          %s   plan version %s" % (plan and plan.tier, plan and plan.version))
     print(trailer)
+    if guide(root):
+        print("guidance      %s (`./devgent guide`)" % guide(root))
     if refs.summary(root, settings, ticket.id):
         print("references    %s" % refs.summary(root, settings, ticket.id))
     approval = (True, "not needed for T0")
@@ -1129,6 +1191,8 @@ def _runnable(argv, windows=os.name == "nt"):
 def _launch(root, settings, role, task, show_only=False):
     """Start `role` on `task` in its own session, in the ticket's worktree. DEVGENT_ROLE makes
     the hook hold that session to the role even when the CLI does not report the agent."""
+    level = guide(root)
+    task = task + (" " + GUIDES[level] if level else "")
     argv = [part.replace("{agent}", role).replace("{prompt}", task) for part in settings.launch_command]
     print("\n%s: %s\n  cd %s && DEVGENT_ROLE=%s %s"
           % (role, task, root, role, " ".join(shlex.quote(part) for part in argv)))
@@ -1140,6 +1204,49 @@ def _launch(root, settings, role, task, show_only=False):
         raise FlowError("cannot start `%s` (%s). Set `launch.command` in %s to how an agent session starts "
                         "on this machine, or hand the task above to the %s agent yourself"
                         % (argv[0], type(exc).__name__, config.SETTINGS_PATH, role))
+
+
+def _route(root, settings, ticket_id, report):
+    """Offer the route the scout suggests for work that is not a plain ticket yet. Returns True
+    to start the ticket in idea mode, False to carry on to the usual start question, None when
+    the driver stops here. The scout suggests; each step is the driver's yes."""
+    route, why = triage_route(report[1])
+    why = " (%s)" % why if why else ""
+    yes = lambda prompt: _ask(prompt).lower() in ("y", "yes")
+    if route == "investigate":
+        print("\nthe scout reads this as an issue to diagnose before anything is changed%s. `./devgent "
+              "investigate %s` finds the cause from logs and code, with no code change; the fix is a ticket "
+              "after that." % (why, ticket_id))
+        if not yes("Start a ticket for it now anyway? [y/N] "):
+            print("next: `./devgent investigate %s`" % ticket_id)
+            return None
+    elif route == "refine" and not os.path.exists(
+            os.path.join(root, settings.scratch_dir, "refinement-%s.md" % ticket_id)):
+        print("\nthe scout suggests making the story clear before it is planned%s. The refiner asks you what "
+              "is missing and writes down what you confirm; it needs no ticket and changes no code." % why)
+        if yes("Refine %s with the refiner first? [y/N] " % ticket_id):
+            _launch(root, settings, "refiner", "Refine story %s.%s" % (ticket_id, refs.hint(root, settings, ticket_id)))
+    elif route == "idea":
+        print("\nthe scout suggests idea mode%s: you agree to an approach and the first slices, the details "
+              "are found while building, and the full plan is written before review." % why)
+        if yes("Start %s in idea mode? [y/N] (no: a normal ticket is offered next) " % ticket_id):
+            return True
+    return False
+
+
+def _slice_commits(root, slice_id, patch=False):
+    """Show what the slice's commits changed: the files and line counts, or the whole diff
+    (through git's pager when there is a terminal)."""
+    base = tk.default_base(root)
+    args = ["log", "--reverse", "-E", "--grep", "^Slice: %s[[:space:]]*$" % slice_id,
+            "-p" if patch else "--stat", "--format=%n%h %s"] + (["%s..HEAD" % base] if base else [])
+    if not patch:
+        print(tk.git(root, *args, check=False) or "  no commit carries `Slice: %s` yet" % slice_id)
+        return
+    try:
+        subprocess.call(["git"] + args, cwd=root)
+    except OSError:
+        print("  its commits: git log --grep 'Slice: %s' -p" % slice_id)
 
 
 def go(root, ticket_id=None, show_only=False):
@@ -1163,10 +1270,13 @@ def go(root, ticket_id=None, show_only=False):
             return 0
         print("\nthe scout's report is in %s: proposed tier %s, files likely to change: %d. The path rules "
               "set the floor." % (report[0], report[2] or "none", len(report[3])))
-        if _ask("Start %s from it? [y/N] " % ticket_id).lower() not in ("y", "yes"):
+        idea = _route(root, settings, ticket_id, report)
+        if idea is None:
+            return 0
+        if not idea and _ask("Start %s from it? [y/N] " % ticket_id).lower() not in ("y", "yes"):
             print("next: read the report, then `./devgent start %s` (`--tier` raises the tier)" % ticket_id)
             return 0
-        root = start(root, ticket_id)
+        root = start(root, ticket_id, idea=idea)
         print("the ticket lives in %s: run later commands there, or with `-t %s`" % (root, ticket_id))
     settings, ticket, plan = _ticket_with_plan(root)
     last = None
@@ -1195,8 +1305,15 @@ def go(root, ticket_id=None, show_only=False):
             print("\n%s is ready for your read: %s" % (slice_id, plan.slice_info.get(slice_id, {}).get("goal", "")))
             if slice_id in log.reports:
                 print("  report: %s" % log.reports[slice_id])
-            print("  its commits: git log --grep 'Slice: %s' -p" % slice_id)
-            if show_only or _ask("Accept %s and go on? [y/N] " % slice_id).lower() not in ("y", "yes"):
+            reply = ""
+            if not show_only:
+                _slice_commits(root, slice_id)
+                reply = _ask("Accept %s and go on? [y/N/d: read the diff first] " % slice_id).lower()
+                while reply in ("d", "diff"):
+                    _slice_commits(root, slice_id, patch=True)
+                    reply = _ask("Accept %s and go on? [y/N/d] " % slice_id).lower()
+            if reply not in ("y", "yes"):
+                print("  its commits: git log --grep 'Slice: %s' -p" % slice_id)
                 print("\nnext: %s" % text)
                 return 0
             slice_step(root, "accept", slice_id)
