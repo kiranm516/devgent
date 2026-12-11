@@ -59,7 +59,8 @@ says what it is, why it waits, and what would bring it back. The implemented one
   test since December 2026; no gate reads it.
 - A check that every changed file is in the change map (P-13). `./devgent view` lists the ones
   that are not under Drift since December 2026; no gate reads it.
-- `parent` and `related` ticket fields for stacked tickets (P-19).
+- `parent` and `related` ticket fields for stacked tickets (P-19). A related ticket can be
+  handed to the agents as a reference since December 2026; the plan has no field for it.
 - A `Manual` test level for requirements no automated test can cover (P-22).
 - Writing human answers and dispositions without a checkout (P-23). `./devgent dispose` and
   `./devgent approve` exist since December 2026 but need a checkout of the ticket's branch.
@@ -89,7 +90,14 @@ says what it is, why it waits, and what would bring it back. The implemented one
   follow-up ticket, which needs no code. Bring back if blocking questions keep cancelling
   approvals when their answers arrive.
 - The scout and the refiner reading tracker comments and linked issues. Late details from other
-  teams arrive there; today a person relays them. The maintainer: not for now.
+  teams arrive there; today a person relays them. The maintainer: not for now. Since December
+  2026 the driver can name a related ticket (`./devgent add ORD-100 --as ticket`) and the scout
+  or the refiner fetches that one; following links and reading comments stays out.
+- References kept for the team, not only on the driver's machine. `./devgent add` puts them in
+  the scratch folder, so a colleague who joins a ticket adds them again. Proposed alongside it:
+  a `context:` list in `devgent.yml` mapping path patterns to specs that live in the
+  repository, so nobody adds the same spec per ticket. Bring back when the same spec has been
+  added to several tickets.
 - Showing the refiner's verdict in `./devgent start` and `go`, before "Start from it?". The
   verdict is in the refinement file only.
 - Idea mode in CI: that code came after the agreement, and the `plan_first` rules. Both are

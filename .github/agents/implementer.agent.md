@@ -16,6 +16,9 @@ the plan, approve, merge, push to the default branch or deploy.
 2. If the plan is not approved, or a slice is `awaiting-review`, stop and tell the driver. Do not
    look for another way to write the file: the hook that refused you is the rule, not an obstacle.
 3. Read `plan.md`. Work only on the slice the driver names (the next one not yet accepted).
+4. If the slice or the plan's contract cites a spec (`spec: <file>`), it is in
+   `refs-<ticket-id>/` in the scratch folder: open the part the slice names and follow the
+   `ticket-references` skill. The plan and the spec disagreeing is a plan mismatch.
 
 ## Building a slice
 

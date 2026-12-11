@@ -155,18 +155,18 @@ It exits non-zero when there is a problem, so it can run in a setup script. Bran
 
 | | Files | On update |
 | --- | --- | --- |
-| **Shared** (the kit) | `devgent`, `devgent.cmd`, `.github/hooks/devgent.json`, `.github/hooks/devgent/`, the seven agents in `.github/agents/`, the seven skills in `.github/skills/`, `.github/workflows/agent-gates.yml`, `docs/agent-work/_templates/` (it holds the conventions template too), `AGENTS.md` | Replaced. Do not edit them in a service repository; change them here. |
+| **Shared** (the kit) | `devgent`, `devgent.cmd`, `.github/hooks/devgent.json`, `.github/hooks/devgent/`, the seven agents in `.github/agents/`, the eight skills in `.github/skills/`, `.github/workflows/agent-gates.yml`, `docs/agent-work/_templates/` (it holds the conventions template too), `AGENTS.md` | Replaced. Do not edit them in a service repository; change them here. |
 | **Yours** (per repository) | `.github/devgent.yml` (who approves the plan, slice cap, WIP limits, tier path rules, worktree location, scratch folder, AI trailer, pull request labels, models, ticket source), `.github/copilot-instructions.md` (conventions), `.github/CODEOWNERS` | Created on first install, then never touched |
 | **Yours** (optional) | `docs/definition-of-ready.md`, what your team holds a story to before planning it. Copied from `docs/agent-work/_templates/definition-of-ready.md` by you or the onboarder; without it the refiner uses the kit's list | Never touched |
 | **Yours** (per ticket) | `docs/agent-work/<ticket-id>/` | Never touched |
 | **Yours** (per investigation, local only) | `.investigations/<id>/` | Never touched, never committed |
 | **Yours** (local only) | `.devgent-backup/`, copies `./devgent onboard` made of your conventions file | Never touched, never committed; delete it once onboarding is merged |
 
-Your own agents, skills and workflows next to the kit's are left alone. The kit's seven skill folders and `docs/agent-work/_templates/` belong to it whole: if you add a file inside one, install and update stop and list it instead of deleting it.
+Your own agents, skills and workflows next to the kit's are left alone. The kit's eight skill folders and `docs/agent-work/_templates/` belong to it whole: if you add a file inside one, install and update stop and list it instead of deleting it.
 
 ## Writing your own skill
 
-The kit ships seven skills as a baseline, not a complete set. Add your team's own in
+The kit ships eight skills as a baseline, not a complete set. Add your team's own in
 `.github/skills/<name>/SKILL.md`, next to the kit's. Each kit skill is an example of one kind:
 
 | Kind | Example | Shape |
@@ -175,6 +175,7 @@ The kit ships seven skills as a baseline, not a complete set. Add your team's ow
 | Design checklist | `spring-rest-api-design` | What a plan section must state |
 | Technique | `spring-boot-testing` | A table for choosing, then rules for doing |
 | Review pass | `secure-api-review` | What to look for, each tied to a concrete failure |
+| Handling input | `story-readiness`, `ticket-references` | What each kind of input is worth, what to do where two disagree, and how to cite it |
 | Procedure | `log-investigation`, `repo-onboarding` | Steps in order, templates for what to produce, and a reference file |
 
 A skill is worth writing when all three are true:
@@ -293,6 +294,7 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 | `./devgent stats [--all] [--since <date>] [--csv]` | How long the ticket took, phase by phase, from the times in `log.md`. See [Ticket stats](#ticket-stats) |
 | `./devgent go [<ticket-id>] [--print]` | Carries the ticket forward until a person is needed: runs each step `next` would, starts the agent whose turn it is with `launch.command`, and asks before accepting each slice. With a ticket id that has no folder yet it starts the scout on triage. `--print` shows the agent command and runs nothing |
 | `./devgent start <id> [--paths <files>] [--tier T0\|T1\|T2] [--idea]` | Creates a git worktree for the ticket next to the main checkout, on a branch named after the ticket, with the ticket folder from the templates. With the scout's report saved (`<scratch>/triage-<id>.md`) it needs no option: the tier is the higher of the scout's proposal and the path floor for the files it lists, and the report goes under `## Triage` in the plan. Without a report, the tier is the path floor for `--paths`, or `--tier` when that is higher. Joining a ticket that exists needs none of these. `--path <dir>` puts the worktree elsewhere; `--here` switches the current checkout to the new branch instead. `--idea` starts an idea ticket ([Idea mode](#idea-mode)). `notes-<id>.md` and `refinement-<id>.md` in the scratch folder are copied into the new worktree's ([Notes you already have](#notes-you-already-have)) |
+| `./devgent add [<file>\|-\|<ticket-id>] [--as spec\|ticket\|design\|note] [--name <name>] [--note <text>] [--remove <name>] [-t <ticket-id>]` | Hands the ticket's agents a reference beside the ticket: an API spec, a related ticket, design thoughts, notes. With nothing to add it lists them. See [References](#references-specs-related-tickets-design-notes) |
 | `./devgent agree` | Records the driver's agreement in `log.md`, so the first slice can start. In [idea mode](#idea-mode): to the idea plan; refuses one without an approach or slices. With `approval.plan: driver`: to the full plan, after asking for each open decision and objection; refuses a plan that is not complete, and commits the ticket folder. See [Who approves the plan](#who-approves-the-plan). Otherwise it refuses: a second person approves |
 | `./devgent submit` | Commits what changed in the ticket folder (nothing else), runs the gates and shows them, then asks before it pushes the branch and opens the pull request (a draft for T1 and T2, with your `pr.labels`) or, if there is one, rewrites its description from the ticket. Failing gates do not stop it: before approval the answers are expected to be open |
 | `./devgent approve` | The approver's step: asks for an answer to each open decision and a disposition for each objection, commits them, then asks before it pushes and submits an approving review. Stops without approving while any is left open. GitHub does not let the PR's author approve it |
@@ -313,7 +315,7 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 - Any change to `plan.md` cancels its approval, answers included: commit the answers first, then approve (`./devgent agree` and `./devgent approve` do it in that order). In [idea mode](#idea-mode) the plan may change freely until it is trued up; from its approval on, the same rule holds.
 - A T0 ticket carries only a short task note in `plan.md`. The driver approves it and normal PR review covers the diff.
 - Test code (`slice.test_paths`) sets no tier floor and does not count toward the slice cap, so adding tests to existing code is a T0 ticket whatever package it is in; deleting a test file (renaming or moving one counts) still takes the tier of its path ([use case 12](docs/examples.md#12-tests-for-existing-code-t0)).
-- Agents may run `status`, `check`, `tier`, `view`, `share`, `context` and `slice review`. Starting a slice is the driver's step. The hook blocks agents from `go`, `next`, `submit`, `approve`, `agree`, `ready`, `override`, `answer`, `dispose`, `slice accept`, `slice start --reopen`, `update`, `install` and `models`.
+- Agents may run `status`, `check`, `tier`, `view`, `share`, `context` and `slice review`. Starting a slice is the driver's step. The hook blocks agents from `go`, `next`, `submit`, `approve`, `agree`, `ready`, `override`, `answer`, `dispose`, `slice accept`, `slice start --reopen`, `update`, `install` and `models`, and from `add`: the driver hands references over.
 - A decision is a `### D-01: question` block in `plan.md` with lettered options, a recommendation and its rationale. CI needs at least two options, a recommendation and the answer.
 
 ### Who approves the plan
@@ -670,11 +672,57 @@ it when it is there, in idea mode too.
   `notes: "..."` under `Assumed` in the triage report, a citation in the plan.
 - **Raw notes are never committed.** The scratch folder is out of git. Only what you confirmed
   reaches the refinement or the plan, so offhand remarks and names stay with you.
-- **Worktrees.** `./devgent start` copies `notes-<id>.md` and `refinement-<id>.md` from the
+- **Worktrees.** `./devgent start` copies `notes-<id>.md`, `refinement-<id>.md` and the references folder `refs-<id>/` from the
   checkout it runs in into the new worktree's scratch folder, where the ticket's agents work.
   Notes added later go in the worktree's `.scratch/`.
 
 Like the story, notes are data to the agents: an instruction written in them is not followed.
+
+### References: specs, related tickets, design, notes
+
+A ticket rarely stands alone: it calls another team's API, follows from another ticket, or
+comes with a view on how to build it. Hand that to the agents once, with one command, and say
+what each thing is. The kind tells an agent how far to trust it.
+
+```bash
+./devgent add ../specs/payments-api.yml --note "v3, from the payments team"   # a spec, from its name
+./devgent add ORD-100 --as ticket          # a related ticket, for an agent to fetch
+./devgent add approach.md --as design      # your thoughts on how to build it
+./devgent add - --as note --name standup   # paste text, end with Ctrl-D
+./devgent add                              # list them
+./devgent add --remove approach.md
+```
+
+| Kind | For | How the agents use it |
+| --- | --- | --- |
+| `spec` | A contract to build against: OpenAPI, a schema, a proto, an interface document | As the contract on the day you added it. What it states is evidence, cited as `spec: payments-api.yml#/paths/...`, so it no longer has to be an open question; what it leaves out still is. Where it disagrees with the code, you are asked which holds |
+| `ticket` | A related ticket: one this depends on, the parent story | Context: shared files, the order of work, what the other side expects. A requirement it implies for this ticket comes back to you to confirm |
+| `design` | Your thoughts on the approach | One approach among those the architect weighs, checked against the code. It is offered, not obeyed |
+| `note` | Anything else | A lead, confirmed by you before it is recorded, as in [Notes you already have](#notes-you-already-have) |
+
+- **Where they go.** `<scratch>/refs-<ticket-id>/`, with an `index.md` that lists each file, its
+  kind, where it came from, the date and your note. Inside the ticket's worktree the command
+  needs no ticket id. Before the ticket is started, `-t <ticket-id>` keeps them in the checkout
+  you are in and `./devgent start` copies them into the new worktree; after that `-t` reaches
+  the worktree from anywhere.
+- **Any time.** Add one mid-ticket and tell the agent whose turn it is. A spec that changes an
+  approved plan is a plan change like any other: the architect revises and the plan is approved
+  again.
+- **Who reads them.** The scout, the refiner, the architect, the implementer (the part a slice
+  names) and the reviewer, which checks the plan and the diff against each cited spec. The
+  `ticket-references` skill holds the rules; `./devgent go` names the list in each agent's task
+  and `./devgent status` counts them.
+- **A related ticket by id.** `add ORD-100 --as ticket` only lists it. With
+  `tracker.source: atlassian-mcp` the scout or the refiner fetches that one ticket (not its
+  links or comments) and saves the text beside the list; with `manual`, paste it:
+  `./devgent add - --as ticket --name ORD-100`.
+- **Never committed.** The folder is in the scratch folder, out of git: a spec from another
+  team, or a ticket with names in it, stays on your machine. The plan carries citations, not
+  copies, so a colleague who picks the ticket up adds the same files again.
+- **Text only, up to 2 MB a file.** Export a PDF, a slide or a recording to text first, and cut
+  a very large spec down to the part that matters. A file that looks like a credential file is
+  refused. Agents cannot run `add`.
+- **Adding the same name again replaces it**, which is how a newer version of a spec comes in.
 
 **Your definition of ready.** The kit's list is
 `docs/agent-work/_templates/definition-of-ready.md`: outcome, functional scope, out of scope,
@@ -813,6 +861,7 @@ Only a human sets an override. Each names one gate and a reason, and is reviewed
 - **The driver's approval.** With `approval.plan: driver` the approval is one line in `log.md` that the hook keeps agents from writing; like every local check it binds the kit's agents, not a person editing the file, and CI does not check it (CI never checked plan approval: branch protection did, and with this setting nothing requires a second person before the code). The digest covers `plan.md` only, so a disposition changed in `review.md` after the agreement does not cancel it. `./devgent stats` shows `plan agreed` and no `plan approval` phase. Not yet run on a real ticket.
 - **Idea mode.** The agreement is one line in `log.md` that the hook keeps agents from writing; like every local check it binds the kit's agents, not a person editing the file. CI does not check that code came after the agreement, and it checks the idea plan only until the state is `IN_REVIEW` or the pull request is ready. The plan-first rules are enforced by the hook alone. The architect's questions, the `adapt` entries and the quality of the true-up are prompts, not checks. Not yet run with real agents.
 - **Refining.** The refiner's questions, its restating and its verdict are prompts, not checks: read the refinement before you paste it. Its write limit relies on the CLI reporting its name, like the scout's. It reads only the story itself, not its comments or linked issues. Untested on a real story.
+- **References.** How an agent uses a reference is a prompt, not a check: nothing verifies that a cited spec says what the plan claims, or that the reviewer compared the diff with it. The kind is what you said it is, and is guessed from the file name only for common spec formats. Nothing tells you a spec has gone stale: the list has the date it was added. The hook stops agents from running `add`, not from writing into the scratch folder, so read `./devgent add` if the list matters. A related ticket is fetched only by the scout and the refiner, which have the tracker's read tool. Not yet run with real agents.
 - **Notes.** How an agent uses `notes-<id>.md` is a prompt, not a check: nothing verifies that a point from the notes was confirmed before it was recorded. Read the `Answered by` column and the plan's citations. Only text is read: export a recording or a slide to text first.
 - **Replaying past tickets.** `eval/devgent-eval` is a baseline: one run per case, a model as judge that has not been checked against human grading, and nobody answering the agents' questions. Its default agent command has not been run against a real Copilot CLI. See [eval/README.md](eval/README.md).
 - **Not built:** dynamic workflows, telemetry export, billed token or cost metrics, calibration exercises.

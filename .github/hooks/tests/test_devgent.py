@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import unittest
 
-from devgent import __main__ as cli, ci, config, context, doctor, flow, hook, install, logs, share, stats, ticket as tk, view
+from devgent import __main__ as cli, ci, config, context, doctor, flow, hook, install, logs, refs, share, stats, ticket as tk, view
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
@@ -1474,6 +1474,83 @@ Validate in the service; the controller stays as it is.
         self.assertIn("plan agreed", text)
         self.assertNotIn("plan sent", text)
 
+    # ---- references: what the driver hands the agents beside the ticket -------
+
+    def test_add_hands_the_agents_references_by_kind(self):
+        self.ticket()
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.root)  # sources are named from where the driver stands
+        self.write("specs/payments-api.yml", "openapi: 3.0.0\npaths:\n  /payments: {}\n")
+        self.write("thoughts.txt", "Validate in the service.\n")
+        code, text = self.run_cli("add", "specs/payments-api.yml", "--note", "v3 | payments team")
+        self.assertEqual(code, 0)
+        self.assertIn("added .scratch/refs-ABC-1/payments-api.yml as spec (from its name", text)
+        # a kind that the name does not give has to be said; a related ticket is listed to fetch
+        with self.assertRaises(refs.RefError) as caught:
+            refs.add(self.root, self.settings, "ABC-1", "thoughts.txt")
+        self.assertIn("--as", str(caught.exception))
+        self.assertEqual(self.run_cli("add", "thoughts.txt", "--as", "design")[0], 0)
+        self.assertIn("listed ticket ABC-100", self.run_cli("add", "abc-100")[1])
+        rows = refs.rows(self.root, self.settings, "ABC-1")
+        self.assertEqual([(r["file"], r["kind"], r["from"]) for r in rows],
+                         [("payments-api.yml", "spec", "specs/payments-api.yml"),
+                          ("thoughts.txt", "design", "thoughts.txt"), ("-", "ticket", "ABC-100")])
+        self.assertEqual(rows[0]["note"], "v3 / payments team")
+        self.assertEqual(refs.summary(self.root, self.settings, "ABC-1"),
+                         "3 in .scratch/refs-ABC-1/index.md (1 spec, 1 ticket, 1 design)")
+        # pasted text needs a name, and the ticket's text replaces the row that waited for a fetch
+        with self.assertRaises(refs.RefError):
+            refs.add(self.root, self.settings, "ABC-1", "-", "ticket", stdin=io.StringIO("As a buyer...\n"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            refs.add(self.root, self.settings, "ABC-1", "-", "ticket", name="ABC-100", stdin=io.StringIO("As a buyer...\n"))
+            # the same name again replaces the file and its row
+            refs.add(self.root, self.settings, "ABC-1", "specs/payments-api.yml", note="v4")
+        rows = refs.rows(self.root, self.settings, "ABC-1")
+        self.assertEqual([(r["file"], r["kind"], r["note"]) for r in rows],
+                         [("thoughts.txt", "design", "-"), ("ABC-100.md", "ticket", "-"), ("payments-api.yml", "spec", "v4")])
+        # what is refused: no file, not text, a credential file, a kind that does not exist
+        self.write(".env.local", "TOKEN=x\n")
+        with open(os.path.join(self.root, "deck.bin"), "wb") as fh:
+            fh.write(b"\xff\xfe\x00binary")
+        for source, kind, why in (("missing.md", "note", "is not a file"), ("deck.bin", "note", "is not text"),
+                                  (".env.local", "note", "credential file"), ("thoughts.txt", "contract", "one of")):
+            with self.assertRaises(refs.RefError) as caught:
+                refs.add(self.root, self.settings, "ABC-1", source, kind)
+            self.assertIn(why, str(caught.exception))
+        # nothing of it can be committed, the list shows it, and one can be taken away again
+        self.assertEqual(self.git("status", "--porcelain", "--", ".scratch"), "")
+        self.assertIn("payments-api.yml", self.run_cli("add")[1])
+        self.assertEqual(self.run_cli("add", "--remove", "payments-api.yml")[0], 0)
+        self.assertFalse(os.path.exists(os.path.join(self.root, ".scratch/refs-ABC-1/payments-api.yml")))
+        self.assertEqual(len(refs.rows(self.root, self.settings, "ABC-1")), 2)
+        # the driver hands references over, not an agent
+        self.assertIn("dangerous-action", self.pre("bash", {"command": "./devgent add notes.md --as spec"}))
+
+    def test_references_travel_with_the_ticket_and_reach_the_agents(self):
+        self.git("checkout", "-q", "main")
+        spec = os.path.join(tempfile.mkdtemp(), "payments-api.yml")  # a file from outside the repository
+        self.addCleanup(shutil.rmtree, os.path.dirname(spec), True)
+        self.write(spec, "openapi: 3.0.0\n")
+        # before the ticket is started, `-t` names it and the references wait in this checkout
+        code, text = self.run_cli("add", spec, "-t", "XYZ-7")
+        self.assertEqual(code, 0, text)
+        with self.assertRaises(SystemExit) as caught:
+            self.run_cli("add")
+        self.assertIn("which ticket", str(caught.exception))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            dest = flow.start(self.root, "XYZ-7", "T1")
+        self.assertIn("copied its references (.scratch/refs-XYZ-7)", out.getvalue())
+        self.assertEqual(len(refs.rows(dest, self.settings, "XYZ-7")), 1)
+        # from then on `-t` reaches the worktree, `status` counts them and `go` tells the agent
+        self.write("design.md", "Use the existing validator.\n")
+        self.assertEqual(self.run_cli("add", "design.md", "--as", "design", "-t", "XYZ-7")[0], 0)
+        self.assertEqual(len(refs.rows(dest, self.settings, "XYZ-7")), 2)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            flow.status(dest)
+            flow.go(dest, show_only=True)
+        self.assertIn("references    2 in .scratch/refs-XYZ-7/index.md (1 spec, 1 design)", out.getvalue())
+        self.assertIn("references for it are listed in .scratch/refs-XYZ-7/index.md", out.getvalue())
+
     # ---- go: the CLI starts the agent whose turn it is ------------------------
 
     def test_go_starts_each_agent_and_asks_for_each_slice(self):
@@ -2629,6 +2706,7 @@ class InstallTest(unittest.TestCase):
             named |= set(re.findall(r"`([a-z-]+)` skill", self.read(".github/agents/%s.agent.md" % agent)))
         self.assertIn("minimal-change", named)
         self.assertIn("story-readiness", named)
+        self.assertIn("ticket-references", named)
         for skill in named:
             self.assertIn(".github/skills/%s" % skill, install.KIT_OWNED)
             self.assertIn("name: %s\n" % skill, self.read(".github/skills/%s/SKILL.md" % skill))

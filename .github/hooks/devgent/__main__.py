@@ -18,6 +18,11 @@ Every day
                                  --here: this checkout). Joining a ticket that exists needs neither
       start <ticket-id> --idea   an idea ticket: agree to an approach and slices, build, and write
                                  the full plan before review
+  add <file> --as KIND           hand the ticket's agents a reference: a spec (a contract to build
+                                 against), a ticket (a related one; a bare id lists it to fetch),
+                                 a design (your thoughts on the approach) or a note. `-` reads
+                                 pasted text; -t names a ticket that is not started yet; with
+                                 nothing to add it lists them
   agree                          the driver agrees to the plan, so building can start: to the idea
                                  plan in idea mode, and to the full plan where the driver approves
                                  plans (`approval.plan: driver`), after answering what is open
@@ -74,7 +79,7 @@ import re
 import subprocess
 import sys
 
-from . import ci, config, context, doctor, flow, hook, install, logs, onboard, share, stats, ticket as tk, view
+from . import ci, config, context, doctor, flow, hook, install, logs, onboard, refs, share, stats, ticket as tk, view
 
 # The commands by task: (name, what it does, examples). `./devgent` alone prints the first two
 # columns; `./devgent help <command>` and `<command> --help` print all three.
@@ -84,6 +89,11 @@ COMMANDS = (
          ["start ABC-123 --paths src/main/java/app/OrderService.java", "start ABC-123 --tier T1",
           "start ABC-123    # join a ticket a colleague started",
           "start IDEA-export --idea    # ideate, agree, build; the full plan comes before review"]),
+        ("add", "hand the ticket's agents a reference: an API spec, a related ticket, design thoughts, notes",
+         ["add ../specs/payments-api.yml --as spec --note \"v3, from the payments team\"",
+          "add ORD-100 --as ticket    # a related ticket, for an agent to fetch",
+          "add - --as design --name approach -t ORD-142    # paste text; the ticket is not started yet",
+          "add    # list them", "add --remove payments-api.yml"]),
         ("agree", "agree to the plan so the first slice can start: the idea plan in idea mode, the full plan "
                   "where the driver approves plans (`approval.plan: driver`)", ["agree"]),
         ("go", "carry the ticket forward: run each step that is due and start the agent whose turn it is",
@@ -213,6 +223,16 @@ def _parser():
     p.add_argument("--base", help="ref to compare with (default: the default branch)")
     p.add_argument("--head", default="HEAD")
     sub.add_parser("models")
+    p = sub.add_parser("add")
+    p.add_argument("source", nargs="?", help="a file, `-` for text you paste, or a related ticket's id")
+    p.add_argument("--as", dest="kind", choices=refs.KINDS,
+                   help="spec: a contract to build against. ticket: a related ticket. design: your thoughts on "
+                        "the approach. note: anything else. Guessed from the name when left out")
+    p.add_argument("--name", help="the file name to keep it under (needed for pasted text)")
+    p.add_argument("--note", default="", help="a few words for the agents: the version, who it is from")
+    p.add_argument("--remove", metavar="NAME", help="take a reference away again")
+    p.add_argument("-t", "--ticket", dest="for_ticket", metavar="TICKET",
+                   help="the ticket it is for (default: this checkout's); it need not be started yet")
     p = sub.add_parser("context")
     p.add_argument("--base", metavar="REF", help="also measure at this commit and show the change")
     p = sub.add_parser("investigate")
@@ -327,6 +347,31 @@ def _ticket_root(root, ticket_id):
                      "`./devgent start %s` joins a ticket that exists" % (ticket_id, ticket_id))
 
 
+def _add(root, args):
+    """`./devgent add`: the references go where the ticket's agents run, its worktree, or into
+    this checkout while the ticket is not started (`start` copies them along)."""
+    settings = config.load_settings(root)
+    ticket_id = args.for_ticket
+    if ticket_id:
+        try:
+            root = _ticket_root(root, ticket_id)
+        except SystemExit:
+            pass  # not started yet
+    here = tk.resolve_ticket(root, settings)
+    if here is not None and (not ticket_id or here.id.lower() == ticket_id.lower()):
+        ticket_id = here.id
+    if not ticket_id:
+        raise SystemExit("which ticket is it for? This checkout is on none: pass `-t <ticket-id>` (the ticket "
+                         "need not be started yet)")
+    if args.remove:
+        refs.remove(root, settings, ticket_id, args.remove)
+    elif args.source:
+        refs.add(root, settings, ticket_id, args.source, args.kind, args.name, args.note)
+    else:
+        refs.show(root, settings, ticket_id)
+    return 0
+
+
 def _finish_install(summary, kit):
     print(install.describe(summary, kit))
     report = doctor.Doctor(summary["target"]).run()
@@ -420,6 +465,8 @@ def main(argv=None):
         root = _ticket_root(root, args.in_ticket)
     if args.cmd in ("tickets", "ls"):
         return flow.tickets(root)
+    if args.cmd == "add":
+        return _add(root, args)
     if args.cmd == "go":
         if args.triage:
             try:
@@ -529,7 +576,7 @@ def run():
     try:
         return main()
     except (flow.FlowError, install.InstallError, config.ConfigError, tk.GitError, logs.LogError,
-            share.ShareError) as exc:
+            share.ShareError, refs.RefError) as exc:
         print("error: %s" % exc, file=sys.stderr)
         return 1
 

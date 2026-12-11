@@ -65,6 +65,10 @@ needs no ticket folder and changes no code ([Refining a story](../README.md#refi
 Notes from a meeting or a chat go in as `.scratch/notes-<id>.md`: each point the agent uses comes
 back as a statement to confirm, never as a fact it took on its own
 ([Notes you already have](../README.md#notes-you-already-have)).
+An API spec of a service the change depends on, a related ticket or thoughts on the design go in
+with `./devgent add`, each with its kind, which says how far an agent trusts it: a spec is cited
+as the contract, a design is one approach to weigh
+([References](../README.md#references-specs-related-tickets-design-notes)).
 
 ![Refining a story: check it against the definition of ready, ask, answer, restate and confirm, until the refined story is saved](diagrams/refining.svg)
 

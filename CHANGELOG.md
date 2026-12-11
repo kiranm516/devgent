@@ -32,6 +32,26 @@ add a `Class` column to its scenario table (see "The ticket page" below).
   `driver`.
 - `./devgent stats` times planning up to the agreement and shows it as `plan agreed`.
 
+### References
+
+- New: `./devgent add <file> --as spec|ticket|design|note` hands a ticket's agents what the
+  driver has beside the ticket: an API spec of a service the change depends on, a related
+  ticket, design thoughts, notes. Each goes into `<scratch>/refs-<ticket-id>/` and is listed in
+  `index.md` there with its kind, source, date and the driver's note. `-` reads pasted text,
+  a bare ticket id lists a related ticket for the scout or the refiner to fetch, `-t` names a
+  ticket that is not started yet, `--remove` takes one away, and with nothing to add it lists
+  them. Text only, up to 2 MB; never committed.
+- New skill `ticket-references`: how far each kind is trusted and how it is cited. A spec is
+  the contract for what it states, so a supplied spec turns an unknown contract into cited
+  evidence; what it leaves out stays an open question, and a disagreement with the code is
+  asked. A design is one approach to weigh; a related ticket is context; a note is a lead. The
+  scout, refiner, architect, implementer and reviewer name the skill, and the reviewer checks
+  the plan and the diff against each cited spec.
+- `./devgent start` copies the references into the new worktree, `./devgent status` counts
+  them, and `./devgent go` names the list in each agent's task.
+- The hook blocks agents from `./devgent add`.
+- `notes-<ticket-id>.md` works as before.
+
 ### Ticket fetch
 
 - New setting `tracker.site`: your Jira site (`yourcompany.atlassian.net`) or its cloud id. The

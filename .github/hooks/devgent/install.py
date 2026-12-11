@@ -42,6 +42,7 @@ KIT_OWNED = (
     ".github/skills/log-investigation",
     ".github/skills/repo-onboarding",
     ".github/skills/story-readiness",
+    ".github/skills/ticket-references",
     ".github/workflows/agent-gates.yml",
     "docs/agent-work/_templates",
 )

@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from . import ci, config, stats, ticket as tk, view
+from . import ci, config, refs, stats, ticket as tk, view
 
 # structure errors only the approver can clear: the plan is ready to send while these are open
 APPROVER_OWNED = re.compile(r"has no approver's answer|needs a disposition|rejected without a reason"
@@ -104,8 +104,8 @@ def _paste_triage(root, ticket, text):
 
 
 def _carry_notes(root, dest, settings, ticket_id):
-    """Copy the driver's notes and the refinement for a ticket from this checkout's scratch
-    folder into the new worktree's, where the ticket's agents run. Scratch files are not
+    """Copy the driver's notes, the refinement and the references for a ticket from this checkout's
+    scratch folder into the new worktree's, where the ticket's agents run. Scratch files are not
     committed, so nothing else brings them along. A file already there is left alone."""
     carried = []
     for name in ("notes-%s.md" % ticket_id, "refinement-%s.md" % ticket_id):
@@ -115,6 +115,8 @@ def _carry_notes(root, dest, settings, ticket_id):
             os.makedirs(os.path.dirname(to), exist_ok=True)
             shutil.copyfile(src, to)
             carried.append(name)
+    if refs.carry(root, dest, settings, ticket_id):
+        carried.append("its references (%s)" % refs.folder(settings, ticket_id))
     if carried:
         print("copied %s into %s/%s for the ticket's agents" % (" and ".join(carried), dest, settings.scratch_dir))
 
@@ -700,6 +702,8 @@ def status(root):
     print("state         %s" % (log.state or "unknown (line 1 of log.md must be `state: ...`)"))
     print("tier          %s   plan version %s" % (plan and plan.tier, plan and plan.version))
     print(trailer)
+    if refs.summary(root, settings, ticket.id):
+        print("references    %s" % refs.summary(root, settings, ticket.id))
     approval = (True, "not needed for T0")
     if plan and plan.tier in ("T1", "T2"):
         approval = _approval(root, settings, ticket, plan, log)
@@ -1150,8 +1154,8 @@ def go(root, ticket_id=None, show_only=False):
     if here is None and ticket_id:
         # no ticket yet: triage comes first, and the scout needs no ticket folder
         if show_only or triage_report(root, settings, ticket_id) is None:
-            _launch(root, settings, "scout", "Triage ticket %s and save your report as %s/triage-%s.md."
-                    % (ticket_id, settings.scratch_dir, ticket_id), show_only)
+            _launch(root, settings, "scout", "Triage ticket %s and save your report as %s/triage-%s.md.%s"
+                    % (ticket_id, settings.scratch_dir, ticket_id, refs.hint(root, settings, ticket_id)), show_only)
         report = None if show_only else triage_report(root, settings, ticket_id)
         if report is None:
             print("\nnext: `./devgent start %s` once the scout's report is saved (or `--paths <files>` "
@@ -1183,7 +1187,7 @@ def go(root, ticket_id=None, show_only=False):
             print("\nwould run now, and did not: %s" % text)
             return 0
         if action[0] == "agent":
-            _launch(root, settings, action[1], action[2], show_only)
+            _launch(root, settings, action[1], action[2] + refs.hint(root, settings, ticket.id), show_only)
             if show_only:
                 return 0
         elif action[0] == "accept":
