@@ -18,7 +18,9 @@ Every day
                                  --here: this checkout). Joining a ticket that exists needs neither
       start <ticket-id> --idea   an idea ticket: agree to an approach and slices, build, and write
                                  the full plan before review
-  agree                          idea mode: the driver agrees to the idea plan, so building can start
+  agree                          the driver agrees to the plan, so building can start: to the idea
+                                 plan in idea mode, and to the full plan where the driver approves
+                                 plans (`approval.plan: driver`), after answering what is open
   submit                         commit the ticket folder, run the gates, push and open the pull
                                  request (a draft for T1 and T2); asks before anything is sent
   approve                        the approver: answer the decisions, dispose the objections, commit,
@@ -82,7 +84,8 @@ COMMANDS = (
          ["start ABC-123 --paths src/main/java/app/OrderService.java", "start ABC-123 --tier T1",
           "start ABC-123    # join a ticket a colleague started",
           "start IDEA-export --idea    # ideate, agree, build; the full plan comes before review"]),
-        ("agree", "idea mode: agree to the idea plan, so the first slice can start", ["agree"]),
+        ("agree", "agree to the plan so the first slice can start: the idea plan in idea mode, the full plan "
+                  "where the driver approves plans (`approval.plan: driver`)", ["agree"]),
         ("go", "carry the ticket forward: run each step that is due and start the agent whose turn it is",
          ["go", "go ABC-123    # no ticket yet: starts the scout on triage", "go --print    # show the agent command, run nothing"]),
         ("next", "run the step that is due (submit, start the next slice, ready), or say whose turn it is",

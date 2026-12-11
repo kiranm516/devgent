@@ -7,9 +7,30 @@ update never requires one unless this file says so.
 
 ## Unreleased
 
-Settings: with `tracker.source: atlassian-mcp`, set the new `tracker.site`. Otherwise none
-required. A plan already in flight must name a class on every scenario row to pass `structure`:
+Settings: with `tracker.source: atlassian-mcp`, set the new `tracker.site`. To let the driver
+approve plans, add `approval:` with `plan: driver` (see "Who approves the plan" below).
+Otherwise none required. A plan already in flight must name a class on every scenario row to pass `structure`:
 add a `Class` column to its scenario table (see "The ticket page" below).
+
+### Who approves the plan
+
+- New setting `approval.plan`: `driver` or `second-person`. With `driver`, the driver approves a
+  T1 or T2 plan with `./devgent agree`: it asks for each open decision and plan objection,
+  records `agreed plan by <name> [plan v<n> <digest>]` in `log.md` and commits the ticket
+  folder. Nothing goes to GitHub before the code, `./devgent go` asks for the agreement where
+  it used to stop for the approver, and `./devgent ready` opens the pull request if the branch
+  has none. The plan challenge, the slice-by-slice acceptance, the diff review and the CI gates
+  are unchanged. For small teams and for trying the kit out, where waiting for a second person
+  on every plan costs more than it finds.
+- **Gate change:** with `approval.plan: driver` the hook's `plan-approval` check accepts the
+  driver's agreement in place of the GitHub approving review, as long as `plan.md` has not
+  changed since (a digest of the file is in the entry). Files under a `plan_first` tier rule
+  (`ci-and-deployment` and `workflow-gates` by default) still need the approving review. Agents
+  cannot write the entry or run `./devgent agree`.
+- A settings file without the key takes `second-person`, so an update changes nothing until a
+  repository adds the key; the kit's own settings file, which a new install copies, says
+  `driver`.
+- `./devgent stats` times planning up to the agreement and shows it as `plan agreed`.
 
 ### Ticket fetch
 

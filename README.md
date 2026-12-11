@@ -156,7 +156,7 @@ It exits non-zero when there is a problem, so it can run in a setup script. Bran
 | | Files | On update |
 | --- | --- | --- |
 | **Shared** (the kit) | `devgent`, `devgent.cmd`, `.github/hooks/devgent.json`, `.github/hooks/devgent/`, the seven agents in `.github/agents/`, the seven skills in `.github/skills/`, `.github/workflows/agent-gates.yml`, `docs/agent-work/_templates/` (it holds the conventions template too), `AGENTS.md` | Replaced. Do not edit them in a service repository; change them here. |
-| **Yours** (per repository) | `.github/devgent.yml` (slice cap, WIP limits, tier path rules, worktree location, scratch folder, AI trailer, pull request labels, models, ticket source), `.github/copilot-instructions.md` (conventions), `.github/CODEOWNERS` | Created on first install, then never touched |
+| **Yours** (per repository) | `.github/devgent.yml` (who approves the plan, slice cap, WIP limits, tier path rules, worktree location, scratch folder, AI trailer, pull request labels, models, ticket source), `.github/copilot-instructions.md` (conventions), `.github/CODEOWNERS` | Created on first install, then never touched |
 | **Yours** (optional) | `docs/definition-of-ready.md`, what your team holds a story to before planning it. Copied from `docs/agent-work/_templates/definition-of-ready.md` by you or the onboarder; without it the refiner uses the kit's list | Never touched |
 | **Yours** (per ticket) | `docs/agent-work/<ticket-id>/` | Never touched |
 | **Yours** (per investigation, local only) | `.investigations/<id>/` | Never touched, never committed |
@@ -225,8 +225,10 @@ repository with no `cd`. The agent session still runs inside the ticket's worktr
 [Ticket stats](#ticket-stats).
 
 Two humans and four agents take part in a ticket. The **driver** runs Copilot CLI and hands work to the agents
-by naming one in the prompt ("Use the scout agent to triage ABC-123"). The **approver** is a second
-person who answers the plan's decisions and approves on GitHub.
+by naming one in the prompt ("Use the scout agent to triage ABC-123"). The **approver** answers the
+plan's decisions and approves it: the driver, with `./devgent agree`, or a second person on GitHub,
+as `approval.plan` in `.github/devgent.yml` says ([Who approves the plan](#who-approves-the-plan)).
+The commands below show the second person's route.
 
 Every ticket gets its own **git worktree**: a separate checkout next to the repository, on a branch
 named after the ticket. `./devgent start` creates it, and from then on the ticket's commands, agent
@@ -278,7 +280,7 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 | --- | --- | --- |
 | 1. Triage | scout, driver | The `scout` proposes a tier, lists the files and saves its report as `.scratch/triage-ABC-123.md`. `./devgent start ABC-123` reads the tier and the files from it, takes the higher of the proposal and the path floor (`--tier` raises it; `--paths <files>` stands in for a report), puts the report under `## Triage` in the plan and creates the ticket's worktree, its branch and the ticket folder; `cd` into the worktree for the rest. |
 | 2. Plan | architect, reviewer | The `architect` fills `plan.md`, starting with the scout's report under `## Triage`; the `reviewer` records up to five objections. `./devgent status` names what is still missing. |
-| 3. Approve the plan | driver, approver | `./devgent submit` commits the ticket folder, runs the gates and, after a yes, pushes and opens a draft PR with the decisions in its description. The approver, in a checkout of the branch (`./devgent start ABC-123` makes one), runs `./devgent approve`: it shows each open decision with its options and recommendation and each objection, writes the answers and dispositions, commits and, after a yes, pushes and submits the approving review. Or by hand: `./devgent answer D-01 A`, `./devgent dispose O-01 accepted`, commit, push, approve on GitHub. The approver is not the driver. |
+| 3. Approve the plan | driver, approver | With `approval.plan: driver`, the driver reads the plan and runs `./devgent agree`, and the rest of this step does not apply. Otherwise: `./devgent submit` commits the ticket folder, runs the gates and, after a yes, pushes and opens a draft PR with the decisions in its description. The approver, in a checkout of the branch (`./devgent start ABC-123` makes one), runs `./devgent approve`: it shows each open decision with its options and recommendation and each objection, writes the answers and dispositions, commits and, after a yes, pushes and submits the approving review. Or by hand: `./devgent answer D-01 A`, `./devgent dispose O-01 accepted`, commit, push, approve on GitHub. The approver is not the driver. |
 | 4. Implement | implementer, driver | Per slice: you run `./devgent next` (or `./devgent slice start S-01`), the `implementer` builds and commits it with a `Slice: S-01` trailer and runs `./devgent slice review S-01 -m "<report>"` (refused while the slice is uncommitted, untrailered, outside its paths or over the cap), you look at it, `./devgent slice accept S-01`. A person reads every slice before the next one starts. |
 | 5. Review | reviewer, approver | Accepting the last slice sets `IN_REVIEW`. The `reviewer`, in a new session, writes and commits findings, the commit it reviewed and a one-screen brief (at most two fix rounds). Findings marked `fix` go back to the implementer: `./devgent slice start S-01 --reopen "F-01"` reopens the accepted slice. A human decides the ones marked `decide`. `./devgent ready` runs the gates and, after a yes, pushes and marks the PR ready; a human approves the diff; merge follows the normal process. |
 
@@ -291,10 +293,10 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 | `./devgent stats [--all] [--since <date>] [--csv]` | How long the ticket took, phase by phase, from the times in `log.md`. See [Ticket stats](#ticket-stats) |
 | `./devgent go [<ticket-id>] [--print]` | Carries the ticket forward until a person is needed: runs each step `next` would, starts the agent whose turn it is with `launch.command`, and asks before accepting each slice. With a ticket id that has no folder yet it starts the scout on triage. `--print` shows the agent command and runs nothing |
 | `./devgent start <id> [--paths <files>] [--tier T0\|T1\|T2] [--idea]` | Creates a git worktree for the ticket next to the main checkout, on a branch named after the ticket, with the ticket folder from the templates. With the scout's report saved (`<scratch>/triage-<id>.md`) it needs no option: the tier is the higher of the scout's proposal and the path floor for the files it lists, and the report goes under `## Triage` in the plan. Without a report, the tier is the path floor for `--paths`, or `--tier` when that is higher. Joining a ticket that exists needs none of these. `--path <dir>` puts the worktree elsewhere; `--here` switches the current checkout to the new branch instead. `--idea` starts an idea ticket ([Idea mode](#idea-mode)). `notes-<id>.md` and `refinement-<id>.md` in the scratch folder are copied into the new worktree's ([Notes you already have](#notes-you-already-have)) |
-| `./devgent agree` | Idea mode only: records the driver's agreement to the idea plan in `log.md`, so the first slice can start. Refuses a plan without an approach or slices, and a ticket that is not in idea mode. See [Idea mode](#idea-mode) |
+| `./devgent agree` | Records the driver's agreement in `log.md`, so the first slice can start. In [idea mode](#idea-mode): to the idea plan; refuses one without an approach or slices. With `approval.plan: driver`: to the full plan, after asking for each open decision and objection; refuses a plan that is not complete, and commits the ticket folder. See [Who approves the plan](#who-approves-the-plan). Otherwise it refuses: a second person approves |
 | `./devgent submit` | Commits what changed in the ticket folder (nothing else), runs the gates and shows them, then asks before it pushes the branch and opens the pull request (a draft for T1 and T2, with your `pr.labels`) or, if there is one, rewrites its description from the ticket. Failing gates do not stop it: before approval the answers are expected to be open |
 | `./devgent approve` | The approver's step: asks for an answer to each open decision and a disposition for each objection, commits them, then asks before it pushes and submits an approving review. Stops without approving while any is left open. GitHub does not let the PR's author approve it |
-| `./devgent ready` | Commits the ticket folder, runs the gates as CI does for a PR that is ready and shows them, then asks before it pushes, rewrites the PR description and marks the PR ready for review. Failing gates do not stop it: the question says they fail, and CI will fail the PR the same way |
+| `./devgent ready` | Commits the ticket folder, runs the gates as CI does for a PR that is ready and shows them, then asks before it pushes, rewrites the PR description and marks the PR ready for review. With `approval.plan: driver` it opens the pull request, ready for review, if the branch has none. Failing gates do not stop it: the question says they fail, and CI will fail the PR the same way |
 | `./devgent tier [--paths <files>]` | Tier floor the path rules set for the files changed on this branch, or for the files named (triage, before anything changed) |
 | `./devgent slice start\|review\|accept S-01` | Moves a slice forward. Refuses a second slice while one is in progress or awaiting review. `review -m "<report>"` records the implementer's one-line report and first runs the slice's gates; `start --reopen "<findings>"` reopens an accepted slice for a fix round. |
 | `./devgent state <STATE> [reason]` | Sets the state on line 1 of `log.md` and logs the change. `BLOCKED` and `ABANDONED` need a reason. |
@@ -308,11 +310,40 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 | `./devgent context [--base <ref>]` | Instruction text every request carries, per agent, in characters and estimated tokens; `--base` compares with another commit |
 
 - The branch name must contain the ticket id (or set `DEVGENT_TICKET`).
-- Any change to `plan.md` cancels its approval, answers included: commit the answers first, then approve. In [idea mode](#idea-mode) the plan may change freely until it is trued up; from its approval on, the same rule holds.
+- Any change to `plan.md` cancels its approval, answers included: commit the answers first, then approve (`./devgent agree` and `./devgent approve` do it in that order). In [idea mode](#idea-mode) the plan may change freely until it is trued up; from its approval on, the same rule holds.
 - A T0 ticket carries only a short task note in `plan.md`. The driver approves it and normal PR review covers the diff.
 - Test code (`slice.test_paths`) sets no tier floor and does not count toward the slice cap, so adding tests to existing code is a T0 ticket whatever package it is in; deleting a test file (renaming or moving one counts) still takes the tier of its path ([use case 12](docs/examples.md#12-tests-for-existing-code-t0)).
 - Agents may run `status`, `check`, `tier`, `view`, `share`, `context` and `slice review`. Starting a slice is the driver's step. The hook blocks agents from `go`, `next`, `submit`, `approve`, `agree`, `ready`, `override`, `answer`, `dispose`, `slice accept`, `slice start --reopen`, `update`, `install` and `models`.
 - A decision is a `### D-01: question` block in `plan.md` with lettered options, a recommendation and its rationale. CI needs at least two options, a recommendation and the answer.
+
+### Who approves the plan
+
+`approval.plan` in `.github/devgent.yml` says who approves a T1 or T2 plan before code is written.
+
+| | `driver` | `second-person` |
+| --- | --- | --- |
+| For | A small team, or a team still trying the kit out | A team that wants a second pair of eyes on every plan |
+| The approval | The driver's `./devgent agree`: it asks for each open decision and objection, then records `agreed plan by <name>` in `log.md` with a digest of `plan.md`, and commits the ticket folder | A second person's approving review on the draft pull request: `./devgent submit`, then `./devgent approve` or GitHub's review page |
+| Before the code | Nothing goes to GitHub | A push and a draft pull request |
+| A change to `plan.md` afterwards | Needs `./devgent agree` again | Needs a new approving review |
+| The pull request | `./devgent ready` opens it, ready for review, once the diff review leaves nothing open (`./devgent submit` still opens a draft earlier, to share the plan) | Opened as a draft by `submit`, marked ready by `ready` |
+| Files under a `plan_first` tier rule | Still need the second person's approving review | The same approval as every file |
+
+With `driver`, `./devgent go` stops at the complete plan and asks
+`Have you read it, and do you want to agree to it now? [y/N]`; a yes runs `agree` and starts the
+first slice. Everything else is the same on both routes: the reviewer challenges the plan, a
+person reads and accepts each slice, the reviewer reviews the diff, every CI gate runs, and the
+pull request merges by your branch protection. The kit does not set how many reviews a merge
+needs; that is your repository's setting.
+
+Two tier rules are `plan_first` unless you say otherwise, `ci-and-deployment` and
+`workflow-gates`: a pushed workflow runs before anyone has reviewed it, and the kit's own files
+are the agents' guardrails. To let the driver's agreement cover them too, set `plan_first: false`
+on the rule.
+
+A settings file without the key takes `second-person`, so updating the kit changes nothing for a
+repository installed before the setting existed; a new install gets `driver`. The change itself
+is a reviewed pull request, like every change to `.github/devgent.yml`.
 
 ### The ticket page
 
@@ -359,7 +390,7 @@ shows their source when offline; the business page has no diagrams.
 | --- | --- |
 | No ticket folder (`go ABC-123`) | Starts the `scout` on triage (skipped when its report is already saved), shows the proposed tier and asks `Start ABC-123 from it? [y/N]`; a yes runs `start` and carries on in the new worktree |
 | Plan incomplete | With `## Triage` empty and no report saved, starts the `scout` first and puts its report under `## Triage`. Then starts the `architect`; once the plan is complete, the `reviewer` for the plan challenge |
-| Plan complete, not approved | Runs `submit` (asks first), then stops for the approver |
+| Plan complete, not approved | Runs `submit` (asks first), then stops for the approver. With `approval.plan: driver`: asks whether you have read the plan and agree to it; a yes runs `agree` and carries on |
 | Approved, a slice to build | Starts the slice, then the `implementer` on it |
 | A slice handed over | Shows its report and asks you to accept it; a no stops there |
 | The implementer logged a plan mismatch | Stops and names `./devgent state PLANNING "mismatch S-02"`; after you run it, starts the `architect` on the revision, sends the new version for approval, and once it is approved sets `IMPLEMENTING` and continues the slice |
@@ -737,7 +768,7 @@ investigation.
 | Rule | Local hook | CI |
 | --- | --- | --- |
 | Source edits need a ticket (setup files are exempt while a person has onboarding open) | `ticket` | `ticket`: the PR adds exactly one ticket folder with its `plan.md`; an old ticket's folder cannot be reused |
-| No source edits before plan approval (T1, T2) | `plan-approval`: asks GitHub for an approving review on a commit whose `plan.md` matches the current one. In [idea mode](#idea-mode): the driver's `agreed idea` entry in `log.md` instead, except for files under a `plan_first` tier rule, which still need the approving review | Branch protection |
+| No source edits before plan approval (T1, T2) | `plan-approval`. With `approval.plan: driver`: the latest `agreed plan` entry in `log.md` names the `plan.md` on disk, and files under a `plan_first` tier rule also need the approving review ([Who approves the plan](#who-approves-the-plan)). With `second-person`: asks GitHub for an approving review on a commit whose `plan.md` matches the current one. In [idea mode](#idea-mode): the driver's `agreed idea` entry in `log.md` instead, except for files under a `plan_first` tier rule, which still need the approving review | Branch protection |
 | Tier floor from path rules; a tier is never lowered without a human override | `tier-floor`, per file written | `tier-floor`, on the final diff, including deleted files |
 | Writes stay inside the one active slice | `slice-paths` | `slice-paths`, per commit, from the `Slice:` trailer |
 | Slice size cap | | `slice-size`: net changed production lines per slice, across its commits |
@@ -779,6 +810,7 @@ Only a human sets an override. Each names one gate and a reason, and is reviewed
 - **Not machine-checked:** one plan awaiting approval per driver, that the tests a plan names exist in the diff, and breaking API changes (pass `--breaking-api-change` to `devgent check` in the workflow file, from your own detector).
 - **Investigations.** Redaction is by pattern: it misses names, addresses and anything it has no pattern for. The hook keeps agents out of `raw/` by the direct routes only; a repository-wide search may still reach it if the search tool ignores `.git/info/exclude`. Each export is read into memory (300 MB cap per file). The DQL templates follow Dynatrace's documentation but field names vary by tenant. MCP mode is untested.
 - **Onboarding.** The onboarder's own write limit relies on the CLI reporting its name, so it holds when the onboarder runs as a subagent; the onboarding window does not rely on it. The window governs the kit's agents: while it is open they may write the setup files, so keep it short and close it with `--done`. The main session may write them at any time, like any file. The onboarder's questions and split proposal are prompts, not checks: review the diff. Untested on a real team repository.
+- **The driver's approval.** With `approval.plan: driver` the approval is one line in `log.md` that the hook keeps agents from writing; like every local check it binds the kit's agents, not a person editing the file, and CI does not check it (CI never checked plan approval: branch protection did, and with this setting nothing requires a second person before the code). The digest covers `plan.md` only, so a disposition changed in `review.md` after the agreement does not cancel it. `./devgent stats` shows `plan agreed` and no `plan approval` phase. Not yet run on a real ticket.
 - **Idea mode.** The agreement is one line in `log.md` that the hook keeps agents from writing; like every local check it binds the kit's agents, not a person editing the file. CI does not check that code came after the agreement, and it checks the idea plan only until the state is `IN_REVIEW` or the pull request is ready. The plan-first rules are enforced by the hook alone. The architect's questions, the `adapt` entries and the quality of the true-up are prompts, not checks. Not yet run with real agents.
 - **Refining.** The refiner's questions, its restating and its verdict are prompts, not checks: read the refinement before you paste it. Its write limit relies on the CLI reporting its name, like the scout's. It reads only the story itself, not its comments or linked issues. Untested on a real story.
 - **Notes.** How an agent uses `notes-<id>.md` is a prompt, not a check: nothing verifies that a point from the notes was confirmed before it was recorded. Read the `Answered by` column and the plan's citations. Only text is read: export a recording or a slide to text first.

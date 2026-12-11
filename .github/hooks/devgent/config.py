@@ -25,9 +25,14 @@ DEFAULTS = {
     "scratch": {"dir": ".scratch"},
     "tracker": {"source": "manual"},
     "launch": {"command": "copilot --agent {agent} -i {prompt}"},
+    # a settings file from before the key existed keeps the approval it was installed with
+    "approval": {"plan": "second-person"},
 }
 LOG_SOURCES = ("manual", "dynatrace-mcp")
 TICKET_SOURCES = ("manual", "atlassian-mcp")
+# Who approves a T1 or T2 plan before code: the driver, with `./devgent agree`, or a second
+# person, with an approving review on the draft pull request.
+PLAN_APPROVERS = ("driver", "second-person")
 # The kit's agents: the names `models` may set a model for.
 ROLES = ("scout", "architect", "implementer", "reviewer", "investigator", "onboarder", "refiner")
 # Tier rules idea mode does not cover unless the rule says otherwise (`plan_first: false`): a
@@ -42,6 +47,7 @@ KNOWN = {
     "review": ("max_plan_objections", "max_fix_rounds"),
     "ai_share": ("trailer", "source_trailer"), "pr": ("labels",), "models": ROLES, "scratch": ("dir",),
     "tracker": ("source", "site", "acceptance_field"), "launch": ("command",),
+    "approval": ("plan",),
     "investigation": ("dir", "source", "timezone", "correlation", "app_packages", "redact"),
 }
 
@@ -264,6 +270,9 @@ class Settings:
             self.scratch_dir = str(data["scratch"]["dir"]).strip().rstrip("/")
             self.acceptance_field = str(tracker.get("acceptance_field") or "").strip() or None
             self.tracker_site = str(tracker.get("site") or "").strip() or None
+            self.plan_approver = str(data["approval"]["plan"]).strip()
+            if self.plan_approver not in PLAN_APPROVERS:
+                raise ValueError("approval.plan must be one of: %s" % ", ".join(PLAN_APPROVERS))
             self.max_objections = int(data["review"]["max_plan_objections"])
             self.max_fix_rounds = int(data["review"]["max_fix_rounds"])
             self.wip = dict(data.get("wip") or {})

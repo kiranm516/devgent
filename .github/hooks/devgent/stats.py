@@ -16,7 +16,8 @@ MARKS = (
     ("started", r"ticket started\b", "first"),
     ("agreed", r"agreed idea\b", "first"),  # idea mode: the driver agreed to the approach
     ("sent", r"ticket sent\b", "first"),
-    ("plan approved", r"plan approved\b", "last"),
+    # a second person's approving review, or the driver's agreement where the driver approves
+    ("plan approved", r"(plan approved|agreed plan)\b", "last"),
     ("first slice", r"slice S-\d+ started\b", "first"),
     ("in review", r"state \w+ -> IN_REVIEW\b", "last"),
     ("ready", r"ticket ready\b", "last"),
@@ -105,6 +106,8 @@ class TicketStats:
                 return None
             if name == "planning":
                 end = "agreed"
+        elif name == "planning" and self.by_driver():
+            end = "plan approved"  # nothing was sent: planning ran until the driver agreed
         if name == "plan approval" and "plan approved" not in self.marks and "first slice" in self.marks:
             end = "first slice"  # no approval time on record: until the work began
         if start not in self.marks:
@@ -117,6 +120,10 @@ class TicketStats:
         if not self.open or later[-1] != start:  # the ticket moved on without marking this end
             return None
         return max(self.now - begun, datetime.timedelta()), exact, False
+
+    def by_driver(self):
+        """True when the driver approved the plan and nothing was sent for approval first."""
+        return not self.idea and "sent" not in self.marks and "plan approved" in self.marks
 
     def total(self):
         """(duration, exact, finished): from the start to the pull request being ready for the
@@ -163,15 +170,20 @@ def one(stats):
             out.append((line + ("  %-14s %s" % ("planning", _cell(phase)) if phase and phase[2] else "")).rstrip())
         if name == "plan approved" and name not in stats.marks:
             continue  # only GitHub knows it, and it was not asked: see `plan approval` below
+        if name == "sent" and stats.by_driver():
+            continue  # the driver approved the plan: shown on the `plan agreed` line
         label = "pull request opened" if (stats.tier == "T0" and name == "sent") else LABELS[name]
+        agreed = name == "plan approved" and stats.by_driver()
+        label = "plan agreed" if agreed else label
         mark = stats.marks.get(name)
         when = mark[0].strftime("%Y-%m-%d %H:%M" if mark[1] else "%Y-%m-%d") if mark else "-"
         line = "  %-22s %-17s" % (label, when)
-        phase = stats.phase(ends[name]) if name in ends else None
+        ended = "planning" if agreed else ends.get(name)
+        phase = stats.phase(ended) if ended else None
         if stats.idea and name in ("sent", "first slice"):
             phase = None  # shown on the `idea agreed` line; no wait between approval and first slice
         if phase and phase[2]:
-            line += "  %-14s %s" % (ends[name] if stats.tier != "T0" else "work", _cell(phase))
+            line += "  %-14s %s" % (ended if stats.tier != "T0" else "work", _cell(phase))
         out.append(line.rstrip())
     for name, start, _ in PHASES:  # the phase the ticket is in now
         phase = stats.phase(name)

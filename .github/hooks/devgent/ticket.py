@@ -1,4 +1,5 @@
 """Ticket artifacts (plan.md, log.md, review.md), git helpers and plan approval."""
+import hashlib
 import json
 import os
 import re
@@ -253,6 +254,7 @@ class Log:
         self.overrides = {}  # gate, or gate:S-nn for one slice -> "who: reason"
         self.reports = {}  # slice -> its latest one-line report
         self.agreed = None  # idea mode: who agreed to the idea plan, and which version
+        self.plan_agreed = None  # `approval.plan: driver`: (who, digest of the plan.md agreed to), the latest
         for line in lines[1:]:
             m = self.ENTRY.match(line)
             if not m:
@@ -274,6 +276,9 @@ class Log:
                 am = re.match(r"idea by (\S.*)$", rest)
                 if am:
                     self.agreed = am.group(1)
+                pm = re.match(r"plan by (\S.*?) \[plan v\S+ ([0-9a-f]{12})\]\s*$", rest)
+                if pm:
+                    self.plan_agreed = (pm.group(1), pm.group(2))
 
     def active_slices(self):
         return [s for s, st in self.slice_status.items() if st == "started"]
@@ -471,6 +476,36 @@ def plan_approval(root, ticket, fetch=approving_reviews, cache_ttl=600):
         "no approving review covers the current %s. Open a draft PR and ask the "
         "approver to answer the decision list and submit an approving review" % plan_rel
     )
+
+
+def plan_digest(root, ticket):
+    """What a driver's agreement names: a digest of plan.md as it is on disk, the same whatever
+    line endings the checkout uses. None when there is no plan.md."""
+    try:
+        with open(os.path.join(root, ticket.rel("plan.md")), "rb") as fh:
+            return hashlib.sha256(fh.read().replace(b"\r\n", b"\n")).hexdigest()[:12]
+    except OSError:
+        return None
+
+
+def driver_agreement(root, ticket):
+    """(approved, reason) where the driver approves the plan (`approval.plan: driver`). Approved
+    means the latest `agreed plan` entry in log.md names the plan.md that is on disk now, so
+    any later change to plan.md cancels it, as it cancels an approving review."""
+    agreed = ticket.log().plan_agreed
+    if agreed is None:
+        return False, "the driver has not agreed to the plan: the driver reads it and runs `./devgent agree`"
+    if agreed[1] != plan_digest(root, ticket):
+        return False, ("%s changed after %s agreed to it: the driver reads the change and runs "
+                       "`./devgent agree` again" % (ticket.rel("plan.md"), agreed[0]))
+    return True, "agreed by %s" % agreed[0]
+
+
+def approval(root, settings, ticket):
+    """(approved, reason) by whoever `approval.plan` names: the driver or a second person."""
+    if settings.plan_approver == "driver":
+        return driver_agreement(root, ticket)
+    return plan_approval(root, ticket)
 
 
 # --------------------------------------------------------------------------

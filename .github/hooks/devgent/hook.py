@@ -61,7 +61,7 @@ DANGEROUS = [
     ("opening onboarding", _DEVGENT + r"onboard\b(?!\s+--report\s*$)"),
     ("reopening an accepted slice", _DEVGENT + r"slice\b%s--reopen\b" % _SEG),
     ("writing a human-only log entry",
-     r"\boverride\s+[a-z-]+(:S-\d+)?\s+by\b|\bslice\s+S-\d+\s+accepted\b|\bagreed\s+idea\s+by\b"),
+     r"\boverride\s+[a-z-]+(:S-\d+)?\s+by\b|\bslice\s+S-\d+\s+accepted\b|\bagreed\s+(idea|plan)\s+by\b"),
 ]
 _SEP = r"[\\/]"
 SECRET_PATH = re.compile(
@@ -73,7 +73,7 @@ _SAFE_ENV = re.compile(r"\.env\.(example|sample|template|dist)\b")
 # quoted commit messages are text, not commands (unless they embed a substitution)
 _MESSAGE = re.compile(r"(\s-[a-zA-Z]*m|\s--message)(\s+|=)('[^']*'|\"[^\"$`]*\")")
 # words an agent may not put into log.md: those entries belong to a human
-HUMAN_ONLY_LOG = re.compile(r"override|accepted|agreed idea", flags=re.I)
+HUMAN_ONLY_LOG = re.compile(r"override|accepted|agreed (idea|plan)", flags=re.I)
 ROLE_RULES = (
     # (role name, predicate(path, ticket_file, settings) -> allowed, description). A role matches
     # when the name stands alone in the agent's name: `reviewer` and `acme:reviewer` are the
@@ -266,9 +266,9 @@ def check_write(root, settings, rel, raw, role, approval=tk.plan_approval, waive
     ticket_file = rel.rsplit("/", 1)[-1] if owner else None
     if ticket_file == "log.md" and HUMAN_ONLY_LOG.search(raw or ""):
         deny("override", (
-            "override, slice-accepted and idea-agreed entries are written by a human (`./devgent "
+            "override, slice-accepted and agreed entries are written by a human (`./devgent "
             "override`, `./devgent slice accept`, `./devgent agree`). An agent edit to log.md may not "
-            "contain the words 'override', 'accepted' or 'agreed idea': append your own line without "
+            "contain the words 'override', 'accepted', 'agreed idea' or 'agreed plan': append your own line without "
             "quoting existing ones"
         ))
     if not kit_agent(role):
@@ -317,18 +317,29 @@ def check_write(root, settings, rel, raw, role, approval=tk.plan_approval, waive
         return
 
     log = ticket.log()
+    # a file under a `plan_first` tier rule acts before anyone reviews it, so the driver's own
+    # agreement never covers it: a second person approves the plan first
+    first = settings.plan_first(rel, not os.path.exists(os.path.join(root, rel)))
     if plan.idea:
-        # the driver's agreement stands in for the plan approval until the true-up, except on
-        # the files whose rule says an approved plan comes first
+        # the driver's agreement stands in for the plan approval until the true-up
         if not log.agreed:
             deny("plan-approval", "no source edits before the driver agrees to the idea plan: the driver "
                                   "reads plan.md and runs `./devgent agree`")
-        first = settings.plan_first(rel, not os.path.exists(os.path.join(root, rel)))
         if first and not approval(root, ticket)[0]:
             deny("plan-approval", (
                 "idea mode does not cover %s (tier rule %s): these files need an approved plan first. "
                 "Stop and tell the driver: the architect writes the full plan, then `./devgent submit` "
                 "and the approver's `./devgent approve`"
+            ) % (rel, first))
+    elif settings.plan_approver == "driver":
+        ok, reason = tk.driver_agreement(root, ticket)
+        if not ok:
+            deny("plan-approval", "no source edits before the driver agrees to the plan: " + reason)
+        if first and not approval(root, ticket)[0]:
+            deny("plan-approval", (
+                "the driver's agreement does not cover %s (tier rule %s): these files need a second "
+                "person's approval of the plan first. Stop and tell the driver: `./devgent submit`, then "
+                "the approver's `./devgent approve`"
             ) % (rel, first))
     else:
         ok, reason = approval(root, ticket)

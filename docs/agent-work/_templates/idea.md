@@ -13,7 +13,7 @@ Idea mode: the driver and the architect work out an approach, the driver agrees 
 slices; say what changed in log.md (`adapt S-02: <what and why>`) and raise plan_version.
 Before review this file becomes the full plan (the true-up): the sections of
 `docs/agent-work/_templates/plan.md`, describing what was built, challenged by the reviewer and
-approved on GitHub. IDs are machine-checked: S-nn slices now; R-nn, SC-nn and D-nn at the true-up.
+approved. IDs are machine-checked: S-nn slices now; R-nn, SC-nn and D-nn at the true-up.
 Record an unknown as an open point. Never invent a contract or behaviour.
 Delete each comment, this one included, once the section under it is filled.
 -->

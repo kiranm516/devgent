@@ -136,7 +136,7 @@ every slice, and the decision list. A choice the driver made while building is r
 answer and who gave it; a choice nobody made yet is an open decision for the approver. Keep
 `mode: idea`, keep the slices and their ids, move what is still under `Decide as we build` into
 decisions or open questions, and delete that section and `Approach` once the design holds their
-content. Then ask for the reviewer's plan challenge; approval is the usual one, on GitHub.
+content. Then ask for the reviewer's plan challenge; approval is the usual one.
 Describe what the code does, not what was hoped: a gap between the two is a requirement without
 a test, and the structure check will say so.
 
@@ -166,8 +166,10 @@ Plan what this service can finish now, behind a feature flag that stays off:
   blocking question is open (or the approver accepted the risk in writing), every objection has a
   disposition, and the change map is present. `./devgent status` names what is missing; once the
   driver has committed the ticket folder, `./devgent check` checks it as CI does.
-- Approval is a human GitHub approving review on the draft PR. You cannot produce it. Never write
-  "approved" anywhere.
+- Approval is a person's: the driver's `./devgent agree` or a second person's GitHub approving
+  review on the draft PR, as `approval.plan` in `.github/devgent.yml` says (`./devgent status`
+  shows which). The approver in this file is that person. You cannot produce it. Never write
+  "approved" or "agreed" anywhere.
 
 ## Revisions
 

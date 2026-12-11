@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: Builds exactly one approved slice of a ticket at a time, together with its tests, then stops for review. Use only after the plan has a human approving review.
+description: Builds exactly one approved slice of a ticket at a time, together with its tests, then stops for review. Use only after a person has approved the plan.
 tools: ["read", "search", "edit", "execute"]
 # Model class: mid-tier coding. Move a task type to a stronger model if it keeps causing rework.
 # model: <set per your Copilot plan>

@@ -79,11 +79,15 @@ and diff ([Idea mode](../README.md#idea-mode)).
 
 1. **Plan before code.** For T1 and T2, no source file changes until a human has approved the
    plan. The plan is a contract: once approved, any edit to `plan.md` cancels the approval.
+   Who approves is a setting, `approval.plan`: the driver (`./devgent agree`) or a second person
+   on GitHub ([Who approves the plan](../README.md#who-approves-the-plan)).
    Idea mode is the one exception, and a visible one: the driver agrees to an approach, the
    slices are still read one by one, and the full plan is approved before review.
 2. **Agents propose, humans decide.** A choice the plan cannot settle is written as a decision
    with options and a recommendation, and the approver answers it. Agents never approve, merge,
-   override a gate or lower a tier. The approver is not the driver.
+   override a gate or lower a tier. With `approval.plan: second-person` the approver is not the
+   driver; with `driver` the driver answers the decisions, and the pictures above show the
+   second person's route.
 3. **Enforce, don't persuade.** A rule that matters is checked by the hook, by CI or by branch
    protection. Prompts guide the agent; nothing depends on the agent obeying them.
 4. **Small slices, one at a time.** Work is cut into slices with named paths and a cap on

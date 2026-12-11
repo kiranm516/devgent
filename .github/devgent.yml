@@ -40,6 +40,19 @@ review:
   max_plan_objections: 5
   max_fix_rounds: 2   # review rounds after the first; one more fails the `review` gate
 
+# Who approves a T1 or T2 plan before any code is written.
+# driver: the driver reads the plan, answers its decisions and the reviewer's objections, and
+#   runs `./devgent agree`. Nothing goes to GitHub before the code; `./devgent ready` opens the
+#   pull request at the end. A change to plan.md after that needs the driver's agreement again.
+# second-person: someone other than the driver approves on the draft pull request
+#   (`./devgent submit`, then `./devgent approve`).
+# Either way the reviewer challenges the plan, each slice is read and accepted, the reviewer
+# reviews the diff, and the pull request merges by your branch protection. Files under a
+# `plan_first` tier rule (below) always need the second person. A file without this key takes
+# second-person.
+approval:
+  plan: driver
+
 # A folder for notes, reports and throwaway files: one hidden folder at the top of the
 # repository. Any agent may write here with no ticket; `./devgent start` and the hook keep
 # it out of git (in .git/info/exclude).

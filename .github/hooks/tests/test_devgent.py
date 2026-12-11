@@ -228,7 +228,7 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual((sparse.slice_cap, sparse.artifact_root, sparse.max_fix_rounds), (100, "docs/agent-work", 2))
         self.assertEqual(sparse.production_paths, ["**/src/main/**"])
         self.assertEqual(sorted(sparse.defaulted), [
-            "ai_share.trailer", "artifact_root", "investigation.dir", "investigation.source", "launch.command",
+            "ai_share.trailer", "approval.plan", "artifact_root", "investigation.dir", "investigation.source", "launch.command",
             "review.max_fix_rounds", "review.max_plan_objections", "scratch.dir",
             "slice.max_production_lines", "slice.production_paths", "slice.test_paths", "tracker.source"])
         self.assertEqual((sparse.ai_trailer, sparse.pr_labels, sparse.models, sparse.ticket_source),
@@ -436,6 +436,8 @@ class RepoTest(unittest.TestCase):
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.name", "Test Driver")
         self.git("config", "user.email", "driver@example.com")
+        # these tests cover the approval by a second person unless one calls driver_approves()
+        self.plan_approver("second-person")
         self.commit("baseline")
         self.git("checkout", "-q", "-b", "ABC-1-orders")
         self.settings = config.load_settings(self.root)
@@ -449,6 +451,19 @@ class RepoTest(unittest.TestCase):
     def git(self, *args):
         return subprocess.run(["git", "-C", self.root] + list(args), check=True,
                               stdout=subprocess.PIPE, universal_newlines=True).stdout.strip()
+
+    def plan_approver(self, who):
+        path = os.path.join(self.root, config.SETTINGS_PATH)
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(re.sub(r"(?m)^approval:\n  plan: \S+$", "approval:\n  plan: %s" % who, text))
+
+    def driver_approves(self):
+        """Switch the repository to `approval.plan: driver`, as a merged settings change would."""
+        self.plan_approver("driver")
+        self.git("commit", "-q", "-am", "the driver approves plans")
+        self.settings = config.load_settings(self.root)
 
     def write(self, rel, text):
         path = os.path.join(self.root, rel)
@@ -1085,7 +1100,7 @@ Validate in the service; the controller stays as it is.
 
         def act(approved=False):
             plan_, log = ticket.plan(), ticket.log()
-            approval = (True, "ok") if approved else flow._approval(self.root, ticket, plan_, log)
+            approval = (True, "ok") if approved else flow._approval(self.root, self.settings, ticket, plan_, log)
             return flow.next_action(self.root, self.settings, ticket, plan_, log, approval)
         # an idea plan with no approach is the architect's turn, with the driver
         self.write("docs/agent-work/ABC-1/plan.md", self.IDEA.format(tier="T1", more="").replace("## Approach", "## Notes"))
@@ -1341,6 +1356,123 @@ Validate in the service; the controller stays as it is.
         self.assertIn("record that in log.md and push the entry", text)
         self.assertEqual(ticket.read("log.md").count("ticket ready for the diff review"), 2)
         self.assertIn("the pull request is ready", self.next(approved=True))
+
+    # ---- approval.plan: driver ------------------------------------------------
+
+    def act(self):
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        plan_, log = ticket.plan(), ticket.log()
+        return flow.next_action(self.root, self.settings, ticket, plan_, log,
+                                flow._approval(self.root, self.settings, ticket, plan_, log))
+
+    def test_the_driver_approves_the_plan_where_the_settings_say_so(self):
+        self.ticket()
+        self.assertIn("a second person approves", self.conduct(flow.agree)[0])
+        self.driver_approves()
+        self.ticket(answer="")
+        self.write("docs/agent-work/ABC-1/review.md", review(disposition=""))
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        action, text = self.act()
+        self.assertEqual(action, ("agree",))
+        self.assertIn("./devgent agree", text)
+        # no code before the agreement, and only a person writes it
+        self.assertIn("before the driver agrees to the plan", self.pre("edit", {"path": self.SRC}))
+        args = {"path": "docs/agent-work/ABC-1/log.md", "new_str": "- 2026-12-10 agreed plan by me [plan v1 0123456789ab]"}
+        self.assertIn("written by a human", self.pre("edit", args, agentName="architect"))
+        self.assertIn("dangerous-action", self.pre("bash", {"command": "echo '- agreed plan by me' >> log.md"}))
+        # the decision and the objection are the driver's to answer first
+        error, sent, _ = self.conduct(flow.agree, ["", ""])
+        self.assertIn("not agreed, 2 still open", error)
+        self.assertIsNone(ticket.log().plan_agreed)
+        code, sent, text = self.conduct(flow.agree, ["A as recommended", "accepted"])
+        self.assertEqual((code, sent), (0, []))  # nothing goes to GitHub
+        self.assertEqual(ticket.log().plan_agreed, ("Test Driver", tk.plan_digest(self.root, ticket)))
+        self.assertIn("- Answer: A as recommended", ticket.read("plan.md"))
+        self.assertEqual(self.git("status", "--porcelain"), "")  # the record is committed
+        self.assertIn("already agreed", self.conduct(flow.agree)[2])
+        # the slices then work as always
+        self.assertEqual(self.act()[0], ("slice-start", "S-01"))
+        flow.slice_step(self.root, "start", "S-01")
+        self.assertIsNone(self.pre("edit", {"path": self.SRC}))
+        self.assertIn("slice-paths", self.pre("edit", {"path": "src/main/java/app/Other.java"}))
+        # any change to the plan needs the agreement again; line endings alone are no change
+        agreed = ticket.read("plan.md")
+        with open(os.path.join(self.root, "docs/agent-work/ABC-1/plan.md"), "w", newline="") as fh:
+            fh.write(agreed.replace("\n", "\r\n"))
+        self.assertIsNone(self.pre("edit", {"path": self.SRC}))
+        self.write("docs/agent-work/ABC-1/plan.md", agreed.replace("Reject orders", "Refuse orders"))
+        self.assertIn("changed after Test Driver agreed", self.pre("edit", {"path": self.SRC}))
+        self.assertEqual(self.act()[0], ("agree",))
+        self.assertEqual(self.conduct(flow.agree)[0], 0)
+        self.assertIsNone(self.pre("edit", {"path": self.SRC}))
+
+    def test_the_drivers_agreement_leaves_plan_first_files_to_a_second_person(self):
+        self.driver_approves()
+        self.write("docs/agent-work/ABC-1/plan.md",
+                   plan("T2").replace("`src/test/java/app/**`", "`src/test/java/app/**`, `.github/workflows/**`")
+                   + "\n## Alternatives\nNone that keeps the contract.\n")
+        self.write("docs/agent-work/ABC-1/log.md", "state: PLANNING\n")
+        self.write("docs/agent-work/ABC-1/review.md", review())
+        self.commit("ABC-1 plan")
+        self.assertEqual(self.conduct(flow.agree)[0], 0)
+        flow.slice_step(self.root, "start", "S-01")
+        self.assertIsNone(self.pre("edit", {"path": self.SRC}))
+        reason = self.pre("create", {"path": ".github/workflows/deploy.yml"})
+        self.assertIn("the driver's agreement does not cover", reason)
+        self.assertIn("tier rule ci-and-deployment", reason)
+        commit = self.git("rev-parse", "HEAD")
+        self.assertIsNone(self.pre("create", {"path": ".github/workflows/deploy.yml"}, approved=[commit]))
+
+    def test_go_asks_for_the_agreement_and_ready_opens_the_pull_request(self):
+        self.origin()
+        self.driver_approves()
+        self.ticket()
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        launched = []
+        real, flow._launch = flow._launch, lambda root, settings, role, task, show_only=False: launched.append(role)
+        self.addCleanup(setattr, flow, "_launch", real)
+        code, sent, text = self.conduct(flow.go, ["n"])
+        self.assertIn("waits for your agreement", text)
+        self.assertEqual((ticket.log().plan_agreed, launched), (None, []))
+        self.assertIn("next: the plan is complete", self.conduct(flow.advance)[2])
+        # a yes records it, starts the first slice and hands it to the implementer
+        code, sent, text = self.conduct(flow.go, ["y"])
+        self.assertEqual((code, sent, launched), (0, [], ["implementer"]))
+        self.assertEqual(ticket.log().slice_status, {"S-01": "started"})
+        self.assertIn("plan approval yes (the driver's", self.conduct(flow.status)[2])
+        # at the end `ready` opens the pull request, not a draft, since nothing was sent before
+        code = self.slice_commit(self.SRC, 10)
+        for entry in ("slice S-01 awaiting-review", "slice S-01 accepted", "slice S-02 started",
+                      "slice S-02 awaiting-review", "slice S-02 accepted"):
+            ticket.append_log(entry)
+        flow.set_state(self.root, "IN_REVIEW", "")
+        self.commit("log")
+        self.reviewed(self.git("rev-parse", "HEAD")[:10])
+        action, text = self.act()
+        self.assertEqual(action, ("ready",))
+        self.assertIn("opens the pull request if there is none", text)
+        code, sent, text = self.conduct(flow.ready, ["y"])
+        self.assertEqual(code, 0)
+        self.assertEqual([c[:3] for c in sent], [["git", "push", "-u"], ["gh", "pr", "create"], ["git", "push", "-u"]])
+        self.assertNotIn("--draft", sent[1])
+        self.assertIn("open a pull request for it, ready for review", text)
+        self.assertIn("your team's pull request review covers the diff", text)
+        log = ticket.read("log.md")
+        self.assertIn("ticket ready for the diff review", log)
+        self.assertNotIn("ticket sent", log)
+
+    def test_stats_time_planning_to_the_drivers_agreement(self):
+        import datetime
+        self.ticket(log="state: IMPLEMENTING\n- 2026-12-01T09:00Z ticket started, tier T1, by Ana\n"
+                        "- 2026-12-01T10:30Z agreed plan by Ana [plan v1 0123456789ab]\n"
+                        "- 2026-12-01T10:40Z slice S-01 started\n")
+        s = stats.TicketStats(tk.Ticket(self.root, self.settings, "ABC-1"), now=datetime.datetime(2026, 12, 1, 12, 0))
+        self.assertEqual(s.phase("planning")[0], datetime.timedelta(minutes=90))
+        self.assertIsNone(s.phase("plan approval"))
+        self.assertEqual(s.phase("start wait")[0], datetime.timedelta(minutes=10))
+        text = stats.one(s)
+        self.assertIn("plan agreed", text)
+        self.assertNotIn("plan sent", text)
 
     # ---- go: the CLI starts the agent whose turn it is ------------------------
 

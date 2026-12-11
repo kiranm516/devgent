@@ -31,7 +31,9 @@ or credentials) apply to every agent.
 
 ## Rules
 
-- **No code before an approved plan** (T1, T2). Approval is a human GitHub review on the draft PR.
+- **No code before an approved plan** (T1, T2). Who approves is `approval.plan` in
+  `.github/devgent.yml`: the driver, with `./devgent agree`, or a second person, with a GitHub
+  review on the draft PR. Either way it is a person, and any later change to `plan.md` cancels it.
   In idea mode (`mode: idea` in `plan.md`) the driver's `./devgent agree` stands in for it while
   the slices are built, and the full plan is approved before review.
   An agent never approves, merges, force-pushes, deploys, or writes an `override` entry.
