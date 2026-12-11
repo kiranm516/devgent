@@ -1782,6 +1782,9 @@ Validate in the service; the controller stays as it is.
         self.assertIn("guidance: off", self.run_cli("guide", "off")[1])
         self.assertNotIn("guidance", self.conduct(lambda root: flow.go(root, show_only=True), approved=True)[2])
         self.assertIn("dangerous-action", self.pre("bash", {"command": "./devgent guide brief"}))
+        for command in ("./devgent preset solo", "./devgent additions"):
+            self.assertIn("dangerous-action", self.pre("bash", {"command": command}))
+        self.assertIsNone(self.pre("bash", {"command": "./devgent preset"}))
         self.assertIsNone(self.pre("bash", {"command": "./devgent guide"}))
 
     def test_go_shows_what_a_slice_changed_before_it_asks(self):
@@ -2942,6 +2945,74 @@ class InstallTest(unittest.TestCase):
         self.assertIn("no active ticket", run(self.target, "status").stdout)
         self.assertFalse(any("__pycache__" in d for d, _, _ in os.walk(self.target)))
 
+
+    def test_additions_are_written_into_the_agent_files_and_survive_an_update(self):
+        install.install(self.target, REPO)
+        kit_text = self.read(".github/agents/architect.agent.md")
+        self.assertEqual(install.additions_pending(self.target), [])
+        os.makedirs(os.path.join(self.target, install.ADDITIONS_DIR))
+        self.write(".github/agent-additions/architect.md", "Every plan for a payment flow names the idempotency key.\n")
+        self.write(".github/agent-additions/planner.md", "x\n")
+        self.write(".github/agent-additions/reviewer.md", "y" * (install.ADDITIONS_MAX + 1))
+        self.assertEqual(install.additions_pending(self.target), ["architect"])
+        self.assertTrue(any("do not carry" in m and level == doctor.WARN for m, level in self.results()[0].items()))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(install.set_additions(self.target), ["architect"])
+        self.assertIn("planner.md: no kit agent has that name", out.getvalue())
+        self.assertIn("reviewer.md: %d characters" % (install.ADDITIONS_MAX + 1), out.getvalue())
+        text = self.read(".github/agents/architect.agent.md")
+        self.assertTrue(text.startswith(kit_text.rstrip("\n")))
+        self.assertIn("## This repository's additions", text)
+        self.assertIn("They never relax a rule above", text)
+        self.assertTrue(text.rstrip().endswith("names the idempotency key.\n<!-- /devgent:additions -->"))
+        self.assertNotIn("devgent:additions", self.read(".github/agents/reviewer.agent.md"))
+        # the agent file still counts as the kit's, and writing again changes nothing
+        self.assertEqual(install.modified_shared_files(self.target), [])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(install.set_additions(self.target), [])
+        # an update replaces the agent file and puts the additions back; a changed file replaces the block
+        self.write(".github/agent-additions/architect.md", "Name the idempotency key.\n")
+        install.install(self.target, REPO)
+        text = self.read(".github/agents/architect.agent.md")
+        self.assertEqual((text.count("devgent:additions (written"), "payment flow" in text), (1, False))
+        self.assertIn("Name the idempotency key.", text)
+        self.assertEqual(install.modified_shared_files(self.target), [])
+        # taking the file away takes the section away
+        os.remove(os.path.join(self.target, ".github/agent-additions/architect.md"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            install.set_additions(self.target)
+        self.assertEqual(self.read(".github/agents/architect.agent.md"), kit_text)
+
+    def test_presets_write_who_approves_and_keep_every_other_setting(self):
+        install.install(self.target, REPO)
+        kit_settings = self.read(".github/devgent.yml")
+        load = lambda: config.load_settings(self.target)
+        self.assertEqual(install.preset_of(load()), "small-team")  # what a new install gets
+        self.assertFalse(install.apply_preset(self.target, "small-team"))
+        self.assertTrue(install.apply_preset(self.target, "solo"))
+        settings = load()
+        self.assertEqual((settings.plan_approver, install.preset_of(settings)), ("driver", "solo"))
+        self.assertIsNone(settings.plan_first(".github/workflows/ci.yml"))
+        self.assertEqual(settings.tier_floor([(".github/workflows/ci.yml", False)])[0], "T2")  # the tier stays
+        self.assertTrue(install.apply_preset(self.target, "reviewed"))
+        settings = load()
+        self.assertEqual((settings.plan_approver, settings.plan_first(".github/devgent.yml")),
+                         ("second-person", "workflow-gates"))
+        # only the two values moved: comments and every other setting are as they were
+        self.assertEqual(self.read(".github/devgent.yml"), kit_settings.replace("  plan: driver", "  plan: second-person"))
+        # a settings file from before the keys existed gets them written
+        old = re.sub(r"(?m)^approval:\n  plan: \S+\n", "", kit_settings)
+        old = re.sub(r"(?m)^    plan_first: .*\n", "", old)
+        self.write(".github/devgent.yml", old)
+        self.assertEqual(install.preset_of(load()), "reviewed")
+        install.apply_preset(self.target, "solo")
+        self.assertEqual(install.preset_of(load()), "solo")
+        self.assertEqual(self.read(".github/devgent.yml").count("    plan_first: false"), 2)
+        with self.assertRaises(install.InstallError):
+            install.apply_preset(self.target, "enterprise")
+        # settings a team mixed by hand match no preset
+        self.write(".github/devgent.yml", kit_settings.replace("plan_first: true   # the agents", "plan_first: false   # the agents"))
+        self.assertIsNone(install.preset_of(load()))
 
     def test_models_setting_is_written_into_the_agent_files_and_survives_an_update(self):
         install.install(self.target, REPO)

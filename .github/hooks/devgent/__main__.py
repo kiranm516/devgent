@@ -68,6 +68,10 @@ Setup
       --done                     close onboarding: setup files need a ticket again
   doctor                         find problems with this repository's setup
   models                         write the `models` setting into the agent files
+  additions                      write this repository's additions to the kit's agents
+                                 (.github/agent-additions/<agent>.md) into the agent files
+  preset [solo|small-team|reviewed]  show the presets, or write one into .github/devgent.yml: who
+                                 approves a plan, and whether CI and guardrail files need a second person
   context [--base <ref>]         how much instruction text every request carries, per agent;
                                  --base compares with another commit (before and after)
   update [--ref v1.2.0]          update the kit in this repository, optionally pinned to a tag
@@ -143,6 +147,9 @@ COMMANDS = (
         ("update", "update the kit in this repository", ["update", "update --ref v1.2.0"]),
         ("install", "install the kit into another repository", ["install ../orders"]),
         ("models", "write the `models` setting into the agent files", ["models"]),
+        ("additions", "write this repository's additions to the kit's agents into the agent files", ["additions"]),
+        ("preset", "show the presets, or write one into the settings: who approves a plan",
+         ["preset", "preset solo", "preset small-team", "preset reviewed"]),
         ("context", "how much instruction text every request carries, per agent", ["context", "context --base main"]),
         ("completion", "print bash completion for the commands", ['eval "$(./devgent completion)"']),
         ("version", "installed kit version", ["version"]),
@@ -229,6 +236,9 @@ def _parser():
     p.add_argument("--base", help="ref to compare with (default: the default branch)")
     p.add_argument("--head", default="HEAD")
     sub.add_parser("models")
+    sub.add_parser("additions")
+    p = sub.add_parser("preset")
+    p.add_argument("name", nargs="?", choices=sorted(install.PRESETS))
     p = sub.add_parser("guide")
     p.add_argument("level", nargs="?", choices=sorted(flow.GUIDES) + ["off"])
     p = sub.add_parser("add")
@@ -282,6 +292,8 @@ def _parser():
     p = sub.add_parser("install")
     p.add_argument("target")
     p.add_argument("--force", action="store_true", help="replace files in the target that are not the kit's")
+    p.add_argument("--preset", choices=sorted(install.PRESETS),
+                   help="on a first install, write this preset into the new settings file (`./devgent help preset`)")
     sub.add_parser("version")
     p = sub.add_parser("hook")
     p.add_argument("event", choices=["pre", "post", "post-failure"])
@@ -380,6 +392,24 @@ def _add(root, args):
     return 0
 
 
+def _preset(root, name):
+    now = install.preset_of(config.load_settings(root))
+    if name:
+        changed = install.apply_preset(root, name)
+        print("%s: %s" % (name, install.PRESETS[name][2]))
+        print("written to %s. It is a settings change like any other: review it and commit it"
+              % config.SETTINGS_PATH if changed else "%s already says so" % config.SETTINGS_PATH)
+        return 0
+    for preset, (_, _, about) in install.PRESETS.items():
+        print("%s %-11s %s" % ("*" if preset == now else " ", preset, about))
+    print("\n%s\n`./devgent preset <name>` writes one into %s and keeps every other setting. The plan challenge, "
+          "the slice-by-slice read, the diff review and the CI gates are the same in all three."
+          % ("* what this repository's settings say now." if now else
+             "This repository's settings match none: `approval.plan` and the rules' `plan_first` were set by hand.",
+             config.SETTINGS_PATH))
+    return 0
+
+
 def _finish_install(summary, kit):
     print(install.describe(summary, kit))
     report = doctor.Doctor(summary["target"]).run()
@@ -463,7 +493,14 @@ def main(argv=None):
         return _completion()
     if args.cmd == "install":
         kit = install.kit_root()
-        _finish_install(install.install(args.target, kit, force=args.force), kit)
+        summary = install.install(args.target, kit, force=args.force)
+        if args.preset and config.SETTINGS_PATH in summary["created"]:
+            install.apply_preset(summary["target"], args.preset)
+            print("preset %s: %s\n" % (args.preset, install.PRESETS[args.preset][2]))
+        elif args.preset:
+            print("preset %s not written: %s was there already and is yours. `./devgent preset %s` in that "
+                  "repository changes it\n" % (args.preset, config.SETTINGS_PATH, args.preset))
+        _finish_install(summary, kit)
         return 0
 
     root = tk.repo_root(os.getcwd())
@@ -549,6 +586,11 @@ def main(argv=None):
     if args.cmd == "models":
         install.set_models(root)
         return 0
+    if args.cmd == "additions":
+        install.set_additions(root)
+        return 0
+    if args.cmd == "preset":
+        return _preset(root, args.name)
     if args.cmd == "investigate":
         if args.list:
             logs.list_all(root)

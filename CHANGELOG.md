@@ -9,7 +9,8 @@ update never requires one unless this file says so.
 
 Settings: with `tracker.source: atlassian-mcp`, set the new `tracker.site`. To let the driver
 approve plans, add `approval:` with `plan: driver` (see "Who approves the plan" below).
-Otherwise none required. A plan already in flight must name a class on every scenario row to pass `structure`:
+If you add `.github/agent-additions/`, add `.github/agent-additions/**` to the patterns of your
+`workflow-gates` tier rule. Otherwise none required. A plan already in flight must name a class on every scenario row to pass `structure`:
 add a `Class` column to its scenario table (see "The ticket page" below).
 
 ### Who approves the plan
@@ -31,6 +32,21 @@ add a `Class` column to its scenario table (see "The ticket page" below).
   repository adds the key; the kit's own settings file, which a new install copies, says
   `driver`.
 - `./devgent stats` times planning up to the agreement and shows it as `plan agreed`.
+
+### Making it yours
+
+- New: `./devgent preset [solo|small-team|reviewed]` shows the presets and the one the settings
+  match, or writes one into `.github/devgent.yml`: who approves a plan (`approval.plan`) and
+  whether CI, deployment and the kit's own files still need a second person (`plan_first` on
+  those rules). Every other setting and comment is kept. `./devgent install <repo> --preset
+  <name>` writes it on a first install; without it a new install is `small-team`.
+- New: `.github/agent-additions/<agent>.md` holds what a team adds to a kit agent.
+  `./devgent additions`, install and update write it into the agent file as a last section
+  between markers, so it survives updates and the agent file still counts as unchanged.
+  `doctor` warns when the two differ, when a file names no kit agent, and when one is over
+  4,000 characters (it is then not written).
+- The kit's `workflow-gates` tier rule covers `.github/agent-additions/**`.
+- The hook blocks agents from `./devgent additions` and `./devgent preset <name>`.
 
 ### One way in, for any driver
 

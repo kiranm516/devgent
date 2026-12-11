@@ -95,6 +95,12 @@ class Doctor:
                      % ", ".join(install.models_pending(self.root, loaded.models)),
                      "run `./devgent models` to write the setting into them; a model set by hand in an agent "
                      "file belongs in the setting")
+        if install.read_manifest(self.root) and install.additions_pending(self.root):
+            self.add(WARN, "the agent files do not carry what %s says: %s"
+                     % (install.ADDITIONS_DIR, ", ".join(install.additions_pending(self.root))),
+                     "run `./devgent additions` to write the additions into them")
+        for name, why in install.additions_ignored(self.root):
+            self.add(WARN, "%s/%s is not written into an agent file: %s" % (install.ADDITIONS_DIR, name, why))
         if loaded and install.read_manifest(self.root) and install.models_unwritable(self.root, loaded.models):
             self.add(WARN, "`models` names a model for %s, but the agent file is missing or has no model line"
                      % ", ".join(install.models_unwritable(self.root, loaded.models)),

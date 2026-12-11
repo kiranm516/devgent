@@ -53,7 +53,7 @@ DANGEROUS = [
     ("publish", r"\b(gradlew?|mvnw?)\b%s(?<![\w.=-])(publish(?!ToMavenLocal)\w*|deploy|release)(?![\w.=-])" % _SEG),
     ("secret access", r"\bgh\s+(auth\s+token|secret)\b"),
     ("overriding a gate, accepting a slice, answering a decision or changing the kit",
-     _DEVGENT + r"(override|update|install|models|answer|dispose)\b"),
+     _DEVGENT + r"(override|update|install|models|additions|preset\s+[\"']?\w+|answer|dispose)\b"),
     # an option may stand between `slice` and its action: `slice -t ABC-1 accept S-01`
     ("accepting a slice", _DEVGENT + r"slice\b%s\baccept\b" % _SEG),
     ("sending the ticket to GitHub or approving it, which a person confirms",

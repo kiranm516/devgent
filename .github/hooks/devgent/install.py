@@ -122,6 +122,191 @@ def apply_models(root, models):
     return changed
 
 
+# --------------------------------------------------------------------------
+# A repository's own additions to the kit's agents. The agent files are replaced on every
+# update, so what a team adds to one lives in a file of its own and is written into the agent
+# file, between markers, by install, update and `./devgent additions`.
+# --------------------------------------------------------------------------
+
+ADDITIONS_DIR = ".github/agent-additions"
+ADDITIONS_BLOCK = re.compile(r"(?:\r?\n)*<!-- devgent:additions\b.*?<!-- /devgent:additions -->\r?\n?", re.S)
+ADDITIONS_MAX = 4000  # characters: every request of that agent carries them
+
+
+def additions(root):
+    """{role: text} for each kit agent the repository has a non-empty additions file for."""
+    out = {}
+    for role in config.ROLES:
+        try:
+            with open(os.path.join(root, ADDITIONS_DIR, role + ".md"), encoding="utf-8") as fh:
+                text = fh.read().strip()
+        except OSError:
+            continue
+        if text:
+            out[role] = text
+    return out
+
+
+def additions_ignored(root):
+    """Files in the additions folder that name no kit agent, or are too long to write."""
+    out = []
+    try:
+        names = sorted(os.listdir(os.path.join(root, ADDITIONS_DIR)))
+    except OSError:
+        return out
+    found = additions(root)
+    for name in names:
+        role = name[:-3] if name.endswith(".md") else None
+        if role not in config.ROLES:
+            out.append((name, "no kit agent has that name (%s)" % ", ".join(config.ROLES)))
+        elif len(found.get(role, "")) > ADDITIONS_MAX:
+            out.append((name, "%d characters; the limit is %d, since every request of that agent carries them: "
+                              "move the detail into a skill" % (len(found[role]), ADDITIONS_MAX)))
+    return out
+
+
+def _with_additions(text, role, extra):
+    """`text` of an agent file with the repository's additions as its last section, or without
+    one when `extra` is empty or too long."""
+    eol = "\r\n" if "\r\n" in text else "\n"
+    base = ADDITIONS_BLOCK.sub("", text).rstrip("\r\n") + eol
+    if not extra or len(extra) > ADDITIONS_MAX:
+        return base
+    block = ["", "<!-- devgent:additions (written from %s/%s.md; edit that file, then run `./devgent additions`) -->"
+             % (ADDITIONS_DIR, role),
+             "## This repository's additions", "",
+             "These add to everything above. They never relax a rule above, a gate or `AGENTS.md`: where one",
+             "seems to, the rule above holds and you tell the driver.", ""]
+    block += extra.splitlines() + ["<!-- /devgent:additions -->"]
+    return base + eol.join(block) + eol
+
+
+def additions_pending(root):
+    """Roles whose agent file does not carry what the additions folder says."""
+    found, out = additions(root), []
+    for role in config.ROLES:
+        text = _agent_text(root, role)
+        if text is not None and _with_additions(text, role, found.get(role)) != text:
+            out.append(role)
+    return out
+
+
+def apply_additions(root):
+    """Write the additions into the agent files. Returns the roles changed."""
+    found, changed = additions(root), additions_pending(root)
+    for role in changed:
+        text = _agent_text(root, role)
+        with open(os.path.join(root, _agent_path(role)), "w", encoding="utf-8", newline="") as fh:
+            fh.write(_with_additions(text, role, found.get(role)))
+    return changed
+
+
+def set_additions(root):
+    """`devgent additions`: write the additions into the agent files of an installed repository
+    and record the new hashes, so the agent files still count as unchanged."""
+    manifest = read_manifest(root)
+    if manifest is None:
+        raise InstallError("no install manifest here: `additions` is for a repository the kit is installed in")
+    edited = {rel for rel, _ in modified_shared_files(root)}
+    changed = apply_additions(root)
+    for role in changed:
+        if _agent_path(role) not in edited:
+            manifest["files"][_agent_path(role)] = sha256(os.path.join(root, _agent_path(role)))
+    if changed:
+        _write_manifest(root, manifest)
+    found = additions(root)
+    for role in config.ROLES:
+        note = "%d characters from %s/%s.md" % (len(found[role]), ADDITIONS_DIR, role) if role in found else "none"
+        if role in changed:
+            note += "   updated"
+        if _agent_path(role) in edited:
+            note += "   (this file was edited locally: `./devgent doctor`)"
+        print("%-13s %s" % (role, note))
+    for name, why in additions_ignored(root):
+        print("not written: %s/%s: %s" % (ADDITIONS_DIR, name, why))
+    if not found:
+        print("\nTo add to what a kit agent does in this repository, write %s/<agent>.md (plain markdown: rules, "
+              "not explanations) and run this again. Install and update write it too." % ADDITIONS_DIR)
+    return changed
+
+
+# --------------------------------------------------------------------------
+# Presets: a starting point for the settings, by how the team works
+# --------------------------------------------------------------------------
+
+# name -> (who approves the plan, whether CI and guardrail files still need a second person, for whom)
+PRESETS = {
+    "solo": ("driver", False, "one developer: you approve your own plans, for every file"),
+    "small-team": ("driver", True, "a small team: the driver approves the plan; CI, deployment and the kit's own "
+                                   "files still need a second person's approval first"),
+    "reviewed": ("second-person", True, "a second person approves every plan on the draft pull request"),
+}
+
+
+def preset_of(settings):
+    """The preset the settings match, or None when they are a mix of the team's own."""
+    first = all(config.plan_first_rule(rule) for rule in settings.tier_rules if rule["name"] in config.PLAN_FIRST_RULES)
+    none = not any(config.plan_first_rule(rule) for rule in settings.tier_rules)
+    for name, (approver, plan_first, _) in PRESETS.items():
+        if settings.plan_approver == approver and (first if plan_first else none):
+            return name
+    return None
+
+
+def _preset_text(text, name):
+    """The settings file `text` with the preset's values written in; comments and every other
+    setting are kept."""
+    approver, plan_first, _ = PRESETS[name]
+    eol = "\r\n" if "\r\n" in text else "\n"
+    lines, out, in_approval, done, rule, rule_at, rule_set = text.splitlines(), [], False, False, None, None, False
+
+    def close_rule():
+        # a rule the kit treats as plan-first by its name needs the key written to say otherwise
+        if rule in config.PLAN_FIRST_RULES and not rule_set and not plan_first:
+            out.insert(rule_at + 1, " " * out[rule_at].index("name:") + "plan_first: false")
+    for line in lines:
+        top = re.match(r"^([A-Za-z_][\w-]*):", line)
+        named = re.match(r"^\s*-\s+name:\s*([\w-]+)", line)
+        if top or named:
+            close_rule()
+            rule, rule_at, rule_set = (named.group(1), len(out), False) if named else (None, None, False)
+        if top:
+            in_approval = top.group(1) == "approval"
+        elif in_approval and re.match(r"^\s+plan:", line):
+            line, done = re.sub(r"(plan:\s*)[^\s#]*", lambda m: m.group(1) + approver, line, count=1), True
+        elif rule and re.match(r"^\s+plan_first:", line):
+            rule_set = True
+            if rule in config.PLAN_FIRST_RULES or not plan_first:
+                line = re.sub(r"(plan_first:\s*)[^\s#]*", lambda m: m.group(1) + ("true" if plan_first else "false"),
+                              line, count=1)
+        out.append(line)
+    close_rule()
+    if not done:
+        out += ["", "approval:", "  plan: %s" % approver]
+    return eol.join(out) + eol
+
+
+def apply_preset(root, name):
+    """Write a preset into the repository's settings file. Returns True if it changed."""
+    if name not in PRESETS:
+        raise InstallError("a preset is one of: %s" % ", ".join(PRESETS))
+    path = os.path.join(root, config.SETTINGS_PATH)
+    try:
+        with open(path, encoding="utf-8", newline="") as fh:
+            text = fh.read()
+    except OSError:
+        raise InstallError("%s is missing: install the kit first" % config.SETTINGS_PATH)
+    new = _preset_text(text, name)
+    if preset_of(config.load_settings(root, new)) != name:  # also proves the file still parses
+        raise InstallError("could not write the %s preset into %s: set `approval.plan` and the rules' "
+                           "`plan_first` by hand" % (name, config.SETTINGS_PATH))
+    if new == text:
+        return False
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write(new)
+    return True
+
+
 def set_models(root):
     """`devgent models`: apply the setting in an installed repository and record the
     new file hashes, so the agent files still count as unchanged."""
@@ -318,6 +503,9 @@ def install(target, kit=None, force=False):
     except config.ConfigError:
         models = {}
     for role in apply_models(target, models):
+        files[_agent_path(role)] = sha256(os.path.join(target, _agent_path(role)))
+    # So do its additions to the agents.
+    for role in apply_additions(target):
         files[_agent_path(role)] = sha256(os.path.join(target, _agent_path(role)))
 
     source, commit, version = _origin(kit)

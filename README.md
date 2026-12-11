@@ -35,8 +35,11 @@ Each developer machine needs Python 3, Copilot CLI, and the `gh` CLI logged in (
 ```bash
 git clone https://github.com/kiranm516/devgent.git
 cd /path/to/service-repo && git switch -c install-devgent
-/path/to/devgent/devgent install .
+/path/to/devgent/devgent install .                     # or: install . --preset solo|small-team|reviewed
 ```
+
+`--preset` sets who approves a plan from the start ([Making it yours](#making-it-yours)); without
+it a new install gets `small-team`.
 
 The installer copies the kit, runs the setup check, and prints a numbered list of what is left to
 do in this repository. Work through that list; `./devgent doctor` re-checks it at any time.
@@ -157,6 +160,7 @@ It exits non-zero when there is a problem, so it can run in a setup script. Bran
 | --- | --- | --- |
 | **Shared** (the kit) | `devgent`, `devgent.cmd`, `.github/hooks/devgent.json`, `.github/hooks/devgent/`, the seven agents in `.github/agents/`, the eight skills in `.github/skills/`, `.github/workflows/agent-gates.yml`, `docs/agent-work/_templates/` (it holds the conventions template too), `AGENTS.md` | Replaced. Do not edit them in a service repository; change them here. |
 | **Yours** (per repository) | `.github/devgent.yml` (who approves the plan, slice cap, WIP limits, tier path rules, worktree location, scratch folder, AI trailer, pull request labels, models, ticket source), `.github/copilot-instructions.md` (conventions), `.github/CODEOWNERS` | Created on first install, then never touched |
+| **Yours** (optional) | `.github/agent-additions/<agent>.md`, what your team adds to a kit agent ([Making it yours](#making-it-yours)) | Never touched; written into the fresh agent files |
 | **Yours** (optional) | `docs/definition-of-ready.md`, what your team holds a story to before planning it. Copied from `docs/agent-work/_templates/definition-of-ready.md` by you or the onboarder; without it the refiner uses the kit's list | Never touched |
 | **Yours** (per ticket) | `docs/agent-work/<ticket-id>/` | Never touched |
 | **Yours** (per investigation, local only) | `.investigations/<id>/` | Never touched, never committed |
@@ -193,6 +197,51 @@ linters, and one-line conventions go in `.github/copilot-instructions.md`.
 - To change what a kit skill says for your repository, do not edit it: write the rule in
   `.github/copilot-instructions.md`. Where the two disagree, your conventions win. They cannot
   relax a gate.
+
+## Making it yours
+
+Three things adapt the kit to a team without forking it. All three survive `./devgent update`.
+
+**A preset for how you work.** `./devgent preset` shows the three and which one your settings
+match; `./devgent preset <name>` writes one into `.github/devgent.yml` and keeps every other
+setting and comment. It is a settings change like any other: review it and commit it.
+
+| Preset | `approval.plan` | CI, deployment and the kit's own files (`plan_first`) | For |
+| --- | --- | --- | --- |
+| `solo` | `driver` | The driver's agreement covers them too | One developer, with no second person to ask |
+| `small-team` | `driver` | Need a second person's approval of the plan first | A small team, or a team trying the kit out. What a new install gets |
+| `reviewed` | `second-person` | The same approval as every file | A team that wants a second person on every plan |
+
+The plan challenge, the slice-by-slice read, the diff review, the tier rules and the CI gates are
+the same in all three ([Who approves the plan](#who-approves-the-plan)). `solo` lets an agent
+change a workflow file or the kit's hooks on your agreement alone: those files stay T2, and the
+pull request diff is where you read what changed. Settings you mixed by hand match no preset,
+which is fine.
+
+**Additions to a kit agent.** The agent files are replaced on every update, so do not edit them.
+Write what your team adds in `.github/agent-additions/<agent>.md` (`architect.md`, `reviewer.md`,
+...): plain markdown, rules rather than explanations.
+
+```
+.github/agent-additions/architect.md
+    - Every plan that touches a payment flow names the idempotency key.
+    - A new endpoint is listed in docs/api-inventory.md in the same slice.
+```
+
+`./devgent additions` writes each file into its agent file as a last section, between markers;
+install and update do the same, and `./devgent doctor` warns when the two differ. The section says
+that additions never relax a rule above them, a gate or `AGENTS.md`. Use this for what one agent
+must always do; a rule for every agent goes in `.github/copilot-instructions.md`, and anything
+longer than a page goes in a skill (below). A file over 4,000 characters is not written, since
+every request of that agent carries it; `./devgent context` shows the cost. The folder is the
+agents' instructions, so treat it like the agent files: add `.github/agent-additions/**` to your
+`workflow-gates` tier rule (a new install has it) and to CODEOWNERS.
+
+**Your own skills and conventions.** [Writing your own skill](#writing-your-own-skill) above, and
+`.github/copilot-instructions.md` for one-line rules.
+
+For one developer rather than the team, `./devgent guide brief|full` sets how much the agents
+explain ([Letting the CLI start the agents](#letting-the-cli-start-the-agents)).
 
 ## Using it
 
@@ -312,13 +361,15 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 | `./devgent override <gate> <reason>` | Records a human override in `log.md`. `slice-size:S-03` or `slice-paths:S-03` covers one slice only |
 | `./devgent share [--since <date>]` | How much of the changed production and test code came from commits an agent wrote. See [Measuring the agent share](#measuring-the-agent-share) |
 | `./devgent models` | Writes the `models` setting into the agent files' front matter. Install and update do the same |
+| `./devgent additions` | Writes `.github/agent-additions/<agent>.md` into each agent file as its last section, and lists what each agent carries. Install and update do the same. See [Making it yours](#making-it-yours) |
+| `./devgent preset [solo\|small-team\|reviewed]` | Shows the presets and the one your settings match, or writes one into `.github/devgent.yml` |
 | `./devgent context [--base <ref>]` | Instruction text every request carries, per agent, in characters and estimated tokens; `--base` compares with another commit |
 
 - The branch name must contain the ticket id (or set `DEVGENT_TICKET`).
 - Any change to `plan.md` cancels its approval, answers included: commit the answers first, then approve (`./devgent agree` and `./devgent approve` do it in that order). In [idea mode](#idea-mode) the plan may change freely until it is trued up; from its approval on, the same rule holds.
 - A T0 ticket carries only a short task note in `plan.md`. The driver approves it and normal PR review covers the diff.
 - Test code (`slice.test_paths`) sets no tier floor and does not count toward the slice cap, so adding tests to existing code is a T0 ticket whatever package it is in; deleting a test file (renaming or moving one counts) still takes the tier of its path ([use case 12](docs/examples.md#12-tests-for-existing-code-t0)).
-- Agents may run `status`, `check`, `tier`, `view`, `share`, `context` and `slice review`. Starting a slice is the driver's step. The hook blocks agents from `go`, `next`, `submit`, `approve`, `agree`, `ready`, `override`, `answer`, `dispose`, `slice accept`, `slice start --reopen`, `update`, `install` and `models`, and from `add`: the driver hands references over.
+- Agents may run `status`, `check`, `tier`, `view`, `share`, `context` and `slice review`. Starting a slice is the driver's step. The hook blocks agents from `go`, `next`, `submit`, `approve`, `agree`, `ready`, `override`, `answer`, `dispose`, `slice accept`, `slice start --reopen`, `update`, `install`, `models`, `additions` and `preset <name>`, and from `add`: the driver hands references over.
 - A decision is a `### D-01: question` block in `plan.md` with lettered options, a recommendation and its rationale. CI needs at least two options, a recommendation and the answer.
 
 ### Who approves the plan
@@ -875,6 +926,7 @@ Only a human sets an override. Each names one gate and a reason, and is reviewed
 - **The driver's approval.** With `approval.plan: driver` the approval is one line in `log.md` that the hook keeps agents from writing; like every local check it binds the kit's agents, not a person editing the file, and CI does not check it (CI never checked plan approval: branch protection did, and with this setting nothing requires a second person before the code). The digest covers `plan.md` only, so a disposition changed in `review.md` after the agreement does not cancel it. `./devgent stats` shows `plan agreed` and no `plan approval` phase. Not yet run on a real ticket.
 - **Idea mode.** The agreement is one line in `log.md` that the hook keeps agents from writing; like every local check it binds the kit's agents, not a person editing the file. CI does not check that code came after the agreement, and it checks the idea plan only until the state is `IN_REVIEW` or the pull request is ready. The plan-first rules are enforced by the hook alone. The architect's questions, the `adapt` entries and the quality of the true-up are prompts, not checks. Not yet run with real agents.
 - **Refining.** The refiner's questions, its restating and its verdict are prompts, not checks: read the refinement before you paste it. Its write limit relies on the CLI reporting its name, like the scout's. It reads only the story itself, not its comments or linked issues. Untested on a real story.
+- **Presets and additions.** A preset rewrites two kinds of line in `.github/devgent.yml` (`approval.plan` and the rules' `plan_first`) by pattern, then checks that the file still parses and matches the preset; a file laid out very differently from the kit's is refused, not guessed at. An addition is prompt text: nothing checks that an agent follows it, and the line saying additions never relax a rule is itself a prompt. The hook stops the kit's agents from running `additions` and `preset <name>`; editing the additions folder is held only by its tier rule, which a repository installed before the folder existed has to add. The stack-specific parts (the Spring skills, the Gradle and Java path patterns) are not adaptable yet: see `BACKLOG.md`. Untested on a real team repository.
 - **Routes and guidance.** The route is the scout's suggestion from one triage, read from a `Route:` line that an older scout file does not write; nothing checks it was a good one, and `go` only offers it for a ticket that has no folder yet. The guidance level is a sentence in the prompt: how closely an agent follows it is not checked, and it reaches only sessions `./devgent go` starts. `brief` asks an agent to batch its questions, which the refiner's own file otherwise asks one at a time. Not yet run with real agents.
 - **References.** How an agent uses a reference is a prompt, not a check: nothing verifies that a cited spec says what the plan claims, or that the reviewer compared the diff with it. The kind is what you said it is, and is guessed from the file name only for common spec formats. Nothing tells you a spec has gone stale: the list has the date it was added. The hook stops agents from running `add`, not from writing into the scratch folder, so read `./devgent add` if the list matters. A related ticket is fetched only by the scout and the refiner, which have the tracker's read tool. Not yet run with real agents.
 - **Notes.** How an agent uses `notes-<id>.md` is a prompt, not a check: nothing verifies that a point from the notes was confirmed before it was recorded. Read the `Answered by` column and the plan's citations. Only text is read: export a recording or a slide to text first.

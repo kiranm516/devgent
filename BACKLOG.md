@@ -32,6 +32,10 @@ says what it is, why it waits, and what would bring it back. The implemented one
 - **Custom check command (P-21).** `checks: [{name, run}]` as extra rows in `./devgent check`.
   Waits on the same question as P-20. It runs scripts a pull request can change, so the
   definition has to come from the base branch.
+- **Stack packs (December 2026, with P-25 below).** `stack: spring-boot | node | python | none`
+  choosing the skills and the default `tier_rules` and `slice` patterns, so a team on another
+  stack adopts the kit without rewriting them. Presets and per-agent additions were built
+  without it. Waits on the same question as P-25: is a second stack coming?
 - **Let a repo opt out of the Spring content (P-25).** `skills.disabled`, generic skill
   references in the prompts, `plan.required_sections`. Waits on: is a second stack, or non-REST
   Java, planned? If not, the README should say Spring REST only.
