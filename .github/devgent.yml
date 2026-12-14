@@ -92,6 +92,17 @@ pr:
 launch:
   command: copilot --agent {agent} -i {prompt}
 
+# `./devgent sanity` sends each scenario's sample request from the plan to the service running
+# on this machine and compares the answer with the sample response. `start` is the command that
+# starts the service with the other services stubbed (a profile that points its clients at
+# WireMock, for example); the kit starts it, waits for `ready_path` to answer and stops it
+# afterwards. Empty: start the service yourself first. `base_url` must be localhost.
+sanity:
+  start:
+  base_url: http://localhost:8080
+  ready_path: /actuator/health
+  timeout: 120
+
 # The model each agent runs on, by the name your Copilot plan uses. `./devgent models`
 # writes these into the agent files (so does every install and update). Empty: the CLI's
 # default model. Use a different model family for the reviewer than for the architect and

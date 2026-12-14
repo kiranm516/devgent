@@ -192,20 +192,20 @@ Out of scope: refunds (handled by billing on the existing `OrderCancelled` event
 
 ### SC-01
 ```http
-POST /orders/7f3a/cancel
-Authorization: Bearer <the owner's token>
+POST /orders/{{paid_order}}/cancel
+Authorization: Bearer {{owner_token}}
 ```
 ```http
 HTTP/1.1 200
 Content-Type: application/json
 
-{"id": "7f3a", "status": "CANCELLED"}
+{"id": "<any>", "status": "CANCELLED"}
 ```
 
 ### SC-02
 ```http
 POST /orders/91bc/cancel
-Authorization: Bearer <the owner's token>
+Authorization: Bearer {{owner_token}}
 ```
 ```http
 HTTP/1.1 409
@@ -217,7 +217,7 @@ Content-Type: application/problem+json
 ### SC-03
 ```http
 POST /orders/7f3a/cancel
-Authorization: Bearer <another customer's token>
+Authorization: Bearer {{other_token}}
 ```
 ```http
 HTTP/1.1 404
@@ -321,6 +321,13 @@ before the push and not in CI.
 ./devgent go                           # accepting the last slice set IN_REVIEW; go starts the reviewer in a
                                        #   new session: findings, the reviewed commit and a brief in
                                        #   review.md, committed by the reviewer
+./devgent sanity --var owner_token=$T1 --var other_token=$T2 --var paid_order=7f3a
+                                       # starts the service (`sanity.start`), sends SC-01 to SC-03's
+                                       #   sample requests and compares each answer with its sample:
+                                       #   SC-01  passed   Owner cancels a `PAID` order
+                                       #   SC-02  failed   POST /orders/91bc/cancel: status 500, expected 409
+                                       # the implementer runs the same command while building; `ready`
+                                       #   offers to run it in front of you and records that run
 ./devgent handoff                      # four questions for QE; your answers lead the pull request:
                                        #   What did you not test, and why?   > two cancels at once: no test
                                        #   Where could this break?           > the event when billing is down

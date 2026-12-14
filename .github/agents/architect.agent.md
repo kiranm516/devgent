@@ -51,7 +51,9 @@ T1 and T2: fill the seven core sections of `plan.md`.
    depends on a decision, name the decision (`D-01`) in the cell. For endpoints give method, path and auth, and under the table
    one sample per scenario as `### SC-01`: the request and the response in the service's real
    error format (copy an existing one; cite the file), and for a downstream scenario what the
-   other service answers. These are the tests' input and assertion, and QE's way to try it.
+   other service answers. These are the tests' input and assertion, QE's way to try it, and what `./devgent sanity`
+   sends to the running service: write a value the plan cannot know as `{{token}}` in the
+   request, and as `"<any>"` in the expected body (a generated id, a time).
 4. **Design**: current flow with evidence, proposed flow, and the `### Change map` of files with
    a reason each. Mark uncertain locations "tentative". Use the `minimal-change` skill: plan
    nothing no requirement needs, reuse what the codebase already has, and list every caller, test

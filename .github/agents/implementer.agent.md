@@ -38,6 +38,12 @@ the plan, approve, merge, push to the default branch or deploy.
 4. Run the slice's exit check. The build is the authority: report the exact command and its final
    result lines word for word, never what you expect it to say. On a failure, add the failing
    tests' own output and read the build's report file; do not paste the whole build log.
+   Where the slice delivers an endpoint scenario that has a sample, also run
+   `./devgent sanity SC-01` (the scenarios the slice covers): it starts the service, sends each
+   sample request and says what differs from the sample response. Fix the code and run it again
+   until they pass; a sample that is itself wrong is a plan mismatch, never a reason to change
+   the sample. Put its last line (`2 passed, 0 failed, 0 not sent`) in your report. If it says
+   nothing answers and no start command is set, say so in the report and go on.
 5. Commit the slice with the trailer `Slice: S-nn` (fix rounds too), and under it the AI trailer
    `./devgent status` prints (`AI-Codegen: true` unless the repository changed it; some
    repositories add a second line). Copy the lines exactly, writing `implementer` where a line

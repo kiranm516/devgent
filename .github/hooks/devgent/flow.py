@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from . import ci, config, hook, refs, stats, ticket as tk, view
+from . import ci, config, hook, refs, sanity as sanity_run, stats, ticket as tk, view
 
 # structure errors only the approver can clear: the plan is ready to send while these are open
 APPROVER_OWNED = re.compile(r"has no approver's answer|needs a disposition|rejected without a reason"
@@ -1149,6 +1149,78 @@ def _open_pull_request(root, settings, body, draft):
     print(_run(root, argv, stdin=body))
 
 
+def sanity(root, only=None, record=False, pairs=None):
+    """Send the plan's sample request of each scenario to the service on this machine and compare
+    the answer with the sample response. Anyone runs it to see what fails; with `record` the
+    driver's run goes into log.md, for the pull request. Returns 1 when a scenario failed."""
+    settings, ticket = _active(root)
+    plan = ticket.plan()
+    if plan is None:
+        raise FlowError("%s has no plan.md" % ticket.id)
+    model = view.Model(settings, ticket)
+    known = [sid for sid, _, _ in model.scenarios]
+    only = [s.upper() for s in only or []]
+    unknown = [s for s in only if s not in known]
+    if unknown:
+        raise FlowError("%s is not a scenario in plan.md (defined: %s)" % (unknown[0], ", ".join(known) or "none"))
+    if not model.examples:
+        raise FlowError("plan.md has no sample to send: a scenario's sample is a request and a response under "
+                        "`### SC-01` in \"Scenarios and API contract\" (the plan template shows one)")
+    if settings.sanity_start:
+        try:
+            hook.check_shell(settings.sanity_start, settings, root)
+        except hook.Deny as deny:
+            raise FlowError("`sanity.start` is not run: %s" % deny.reason)
+    try:
+        results = sanity_run.run(root, settings, [(sid, text) for sid, text, _ in model.scenarios], model.examples,
+                                 only, sanity_run.variables(pairs))
+    except sanity_run.SanityError as error:
+        raise FlowError(str(error))
+    print("")
+    for sid, text, result, detail in results:
+        print("%-6s %-8s %s%s" % (sid, result, _one_line(text)[:60], "\n         %s" % detail if detail else ""))
+    count = lambda kind: sum(1 for r in results if r[2] == kind)
+    print("\n%d passed, %d failed, %d not sent" % (count("passed"), count("failed"), count("skipped")))
+    if count("failed"):
+        print("a failure is the code's or the sample's: when the sample is wrong, the plan changes, not the test")
+    if record:
+        sha = (tk.git(root, "rev-parse", "--short", "HEAD", check=False) or "0") + ("+" if _dirty(root, settings) else "")
+        sent = [r for r in results if r[2] != "skipped"]
+        for sid, _, result, detail in sent:
+            # what the service answered is its text, not ours: no markup of it reaches log.md
+            detail = _one_line(detail).replace("<", "&lt;").replace("`", "'")[:240]
+            ticket.append_log("sanity %s by %s: %s at %s sample %s%s" % (
+                sid, _who(root).replace(":", " "), result, sha, sanity_run.digest(model.examples[sid]),
+                ": " + detail if detail else ""))
+        print("recorded in %s" % ticket.rel("log.md") if sent else "nothing was sent, so nothing is recorded")
+    else:
+        print("not recorded: the run in the pull request is the one `./devgent ready` makes, or "
+              "`./devgent sanity --record`")
+    return 1 if count("failed") else 0
+
+
+def _offer_sanity(root, ticket):
+    """Before the pull request is written: offer to run the sanity scenarios in front of the
+    driver and record the result. Whatever comes of it, the driver decides whether to go on."""
+    settings = tk.load_settings(root)
+    model = view.Model(settings, ticket)
+    if not model.examples or not _interactive():
+        return
+    if _ask("\nRun the plan's %d sample request%s against the service on this machine and record the result "
+            "for the pull request? A {{variable}} in a sample is read from DEVGENT_SANITY_<NAME>. [y/N] "
+            % (len(model.examples), "" if len(model.examples) == 1 else "s")).lower() not in ("y", "yes"):
+        print("sanity run skipped; the pull request will say which scenarios were not tried")
+        return
+    try:
+        failed = sanity(root, record=True)
+    except FlowError as error:
+        print("sanity run did not happen: %s" % error)
+        failed = 1
+    if failed and _ask("Go on to the pull request all the same? [y/N] ").lower() not in ("y", "yes"):
+        raise FlowError("stopped: nothing was sent")
+    _commit_record(root, ticket, ticket.plan(), "sanity run")
+
+
 def _offer_handoff(root, ticket, commit=True):
     """Before the pull request is written: where the driver left a handoff field unstated, ask
     for them now at a terminal, or say so. A no sends the pull request as it is."""
@@ -1226,6 +1298,7 @@ def ready(root):
     failing = _gates(root, ready=True).failed
     if settings.plan_approver == "driver" and plan.tier != "T0" and not tk.driver_agreement(root, ticket)[0]:
         print("\nnote: %s" % tk.driver_agreement(root, ticket)[1])
+    _offer_sanity(root, ticket)
     _offer_handoff(root, ticket)
     if failing:
         print("\nnote: gates fail above, and CI will fail the pull request the same way until they are "

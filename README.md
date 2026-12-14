@@ -360,6 +360,7 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 | `./devgent state <STATE> [reason]` | Sets the state on line 1 of `log.md` and logs the change. `BLOCKED` and `ABANDONED` need a reason. |
 | `./devgent check` | Runs the CI gates locally, on what is committed |
 | `./devgent view [--open\|--md\|--business]` | Writes one HTML page for the ticket and prints its path; `--open` opens it. `--business` writes the page for people without GitHub access. `--md` prints a markdown summary for the pull request, with the [testing handoff](#the-testing-handoff) for QE. See [The ticket page](#the-ticket-page) |
+| `./devgent sanity [SC-01 ...] [--var name=value] [--record]` | Sends each scenario's sample request from the plan to the service on this machine and compares the answer with the sample response. `sanity.start` in the settings starts and stops the service. `--record` (the driver) writes the result into `log.md`; `ready` offers that run. See [The testing handoff](#the-testing-handoff) |
 | `./devgent handoff [<field> "<text>"]` | The driver tells QE what the kit cannot know. Alone, at a terminal, it asks four questions: what was not tested, where it could break, how to exercise it, what was checked by hand. With a field (`not-tested`, `risk`, `exercise`, `verified`) it records that one. Shown first in the pull request's [testing handoff](#the-testing-handoff) |
 | `./devgent answer D-01 A [note]` | Writes the approver's answer on that decision's `- Answer:` line in `plan.md` |
 | `./devgent dispose O-01 accepted\|rejected\|deferred [reason or owner]` | Writes the approver's disposition of a plan objection into its row in `review.md`. `rejected` needs a reason, `deferred` a named person |
@@ -374,7 +375,7 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 - Any change to `plan.md` cancels its approval, answers included: commit the answers first, then approve (`./devgent agree` and `./devgent approve` do it in that order). In [idea mode](#idea-mode) the plan may change freely until it is trued up; from its approval on, the same rule holds.
 - A T0 ticket carries only a short task note in `plan.md`. The driver approves it and normal PR review covers the diff.
 - Test code (`slice.test_paths`) sets no tier floor and does not count toward the slice cap, so adding tests to existing code is a T0 ticket whatever package it is in; deleting a test file (renaming or moving one counts) still takes the tier of its path ([use case 12](docs/examples.md#12-tests-for-existing-code-t0)).
-- Agents may run `status`, `check`, `tier`, `view`, `share`, `context` and `slice review`. Starting a slice is the driver's step. The hook blocks agents from `go`, `next`, `submit`, `approve`, `agree`, `ready`, `override`, `answer`, `dispose`, `handoff`, `slice accept`, `slice start --reopen`, `update`, `install`, `models`, `additions` and `preset <name>`, and from `add`: the driver hands references over.
+- Agents may run `status`, `check`, `tier`, `view`, `share`, `context`, `sanity` (without `--record`) and `slice review`. Starting a slice is the driver's step. The hook blocks agents from `go`, `next`, `submit`, `approve`, `agree`, `ready`, `override`, `answer`, `dispose`, `handoff`, `sanity --record`, `slice accept`, `slice start --reopen`, `update`, `install`, `models`, `additions` and `preset <name>`, and from `add`: the driver hands references over.
 - A decision is a `### D-01: question` block in `plan.md` with lettered options, a recommendation and its rationale. CI needs at least two options, a recommendation and the answer.
 
 ### Who approves the plan
@@ -463,6 +464,7 @@ its source:
 | --- | --- | --- |
 | From the developer | `./devgent handoff` | Not tested and why, where it could break, how to exercise it (environment, flag, test data), what a person checked by hand. A field nobody stated reads **not stated** |
 | Left for QE | `plan.md` | The scenarios whose only test is a `Manual` row, with what a person checks and why no test can, and the plan's `## Left for QE` charters |
+| Scenarios tried against the running service | `./devgent ready`, or `./devgent sanity --record` | Per scenario: passed, or failed with what differed (`status 500, expected 409`), the commit, and who ran it; or "not tried" |
 | Sample requests and responses | `plan.md` | Folded away: for an endpoint, each scenario's sample request and response, and the scenarios that have none. The tests send these |
 | What the code change did to the tests | the diff against the default branch | Test files deleted, test files where `@Disabled` or `@Ignore` was added, how many production and test files changed, and the changed files a tier rule names (database migrations, security configuration and so on), read as the tier floor reads them |
 | Test runs the developer saw | `./devgent slice accept` | Per slice: passed or failed, the commit, the command and its result line, and who ran it; or that the developer did not run it |
@@ -475,9 +477,55 @@ its source:
 | architect | writing the plan | For an endpoint, writes one sample request and response per scenario under `### SC-01`, and for a downstream scenario what the other service answers |
 | implementer | building a slice | Writes each endpoint scenario's test to send the sample request and assert the sample response, with the other service stubbed over HTTP (WireMock where the repository has it). The reviewer checks that |
 | architect | writing the plan | Gives a scenario no automated test can cover the level `Manual`, with what a person checks and why no test can; writes two to four charters under `## Left for QE` ("Explore <area> with <data or condition> to discover <risk>"). The reviewer's plan challenge objects to a `Manual` row a test could cover |
+| implementer | building a slice | Runs `./devgent sanity` on the slice's scenarios and fixes what fails |
 | driver | accepting each slice | Answers `y` to run the slice's exit check and see it pass |
+| driver | before the pull request | Answers `y` when `./devgent ready` offers the sanity run, and reads the table |
 | driver | before the pull request | Runs `./devgent handoff` and answers four questions |
 | QE | reading the pull request | Starts from "From the developer" and "Left for QE" |
+
+**The sanity run.** `./devgent sanity` takes each scenario's sample from the plan, sends the
+request to the service running on this machine and compares the answer with the sample
+response: the status, the headers the sample names, and every field its body names. The answer
+may hold more fields; a list must match item by item; `"<any>"` in the expected body or in a
+header matches any value. A redirect is not followed: a 3xx is the answer. The kit makes the
+comparison by rule, so the result does not depend on who runs it.
+
+```bash
+./devgent sanity                         # every scenario that has a sample
+./devgent sanity SC-01 SC-03             # only these
+./devgent sanity --var token=$TOKEN      # fills {{token}} in a sample; DEVGENT_SANITY_TOKEN does the same
+./devgent sanity --record                # the driver: write the result into log.md, for the pull request
+```
+
+```text
+SC-01  passed   Owner cancels a PAID order
+SC-02  failed   Owner cancels a SHIPPED order
+         POST /orders/91bc/cancel: status 500, expected 409
+SC-04  skipped  Owner cancels an order that does not exist
+         no sample in the plan
+
+1 passed, 1 failed, 1 not sent
+```
+
+Set `sanity.start` in `.github/devgent.yml` to the command that starts the service with the
+other services stubbed, for example a profile whose clients point at WireMock:
+
+```yaml
+sanity:
+  start: ./gradlew bootRun --args='--spring.profiles.active=sanity'
+  base_url: http://localhost:8080
+  ready_path: /actuator/health
+  timeout: 120
+```
+
+The kit starts it, waits until `ready_path` answers, sends the samples and stops it; its
+output goes to `.git/devgent/sanity/service.log`. A service already answering at `base_url` is
+used as it is and left running. `base_url` must be localhost: the samples go to no shared
+environment. The implementer runs `sanity` while building and fixes what fails. That run is
+not recorded. `./devgent ready` offers to run it once more in front of you (it reads a
+`{{variable}}` from `DEVGENT_SANITY_<NAME>`), records each scenario's result with the commit,
+and after a failure asks whether to go on; the pull request shows that run, and says so when a
+scenario's sample has changed since. A value given for a variable is never recorded.
 
 **Stating the handoff.** `./devgent handoff` at a terminal asks the four questions in turn;
 Enter keeps what is there. `./devgent status` reminds you once every slice is accepted, and
@@ -520,7 +568,7 @@ it.
 | A slice handed over | Shows its report and what its commits changed (files and line counts), then asks `Accept S-01 and go on? [y/N/d]`: `d` shows the whole diff in git's pager and asks again; a no stops there. On a yes it offers to run the slice's exit check first |
 | The implementer logged a plan mismatch | Stops and names `./devgent state PLANNING "mismatch S-02"`; after you run it, starts the `architect` on the revision, sends the new version for approval, and once it is approved sets `IMPLEMENTING` and continues the slice |
 | All slices accepted | Starts the `reviewer` on the diff, in a new session |
-| Review leaves nothing open | Runs `ready` (asks first), which offers the [handoff](#the-testing-handoff) questions for QE where they are not answered |
+| Review leaves nothing open | Runs `ready` (asks first), which offers the [sanity run](#the-testing-handoff) and the handoff questions for QE where they are not answered |
 
 **After a session.** `go` waits while an agent's session is open. When the agent is done, leave
 the session (`/exit`): `go` reads the ticket's files again and carries on with the next step, or
@@ -993,7 +1041,7 @@ Only a human sets an override. Each names one gate and a reason, and is reviewed
 - **Role and model.** The CLI reports the agent only for subagents and never the model, so role limits and the ticket workflow apply only then (or when `DEVGENT_ROLE` names a kit agent), and the audit log's `model` is empty unless `COPILOT_MODEL` is set.
 - **The main session is not gated by the workflow.** Copilot's default agent can edit source with no ticket or approved plan; the hook only stops its unsafe actions. Such a change still has to pass every CI gate to merge, so hand ticket work to the kit's agents.
 - **Per-agent models.** By GitHub's documentation Copilot CLI honours an agent file's `model:` for subagents too (display names such as `Claude Sonnet 4.5` are accepted), with three exceptions: a `--model` flag wins, a model your plan cannot use falls back to the session's, and when the session model is Auto every subagent inherits the session's model. Not tested by the kit.
-- **The ticket page.** Assumptions, Coverage, Slices and Drift report; no gate reads them. A test "exists" when a file named after its class mentions the method name, which a comment also satisfies. Drift compares the plan with its previous `plan_version` on the branch, not with the commit the approver approved, and never lists test files as unplanned. A slice's changed lines are added up per commit, so a fix round that rewrites a line counts it twice, unlike the `slice-size` gate. `structure` matches a scenario's class by keyword and cannot tell whether the class fits the scenario. Assumptions depends on the scout's report keeping its "Assumed" and "Unknown" headings. `--md` carries the ticket page's Coverage as the testing handoff's folded table and none of its other newer parts. **The testing handoff.** Nothing checks that a test sends the plan's sample request or asserts its response: the implementer is told to and the reviewer to look. "Test in code" has the same meaning as "exists" above. A test is "switched off" when a line containing `@Disabled` or `@Ignore` was added to a test file, a comment included; one switched off another way is not seen. Nothing in the handoff says a test ran or passed except the exit checks, and those record the commit they ran on: later commits are not re-run. What the developer states is checked by nobody; the entry names who stated it. The exit check runs the plan's command through the shell as written. The kit refuses to offer the commands it refuses an agent and screens nothing else, so read the command before you say yes. On Windows it runs in `cmd.exe`, where a `./gradlew` line fails; untested there. `structure` accepts a `Manual` row like any other level, so a requirement can pass with no automated test; the ticket page and the pull request name each one. The hook sees an agent's edits to `log.md`, not what a shell command writes there (`sed -i`), as with every entry a person writes; an agent's edit there may not add or remove an HTML comment mark.
+- **The ticket page.** Assumptions, Coverage, Slices and Drift report; no gate reads them. A test "exists" when a file named after its class mentions the method name, which a comment also satisfies. Drift compares the plan with its previous `plan_version` on the branch, not with the commit the approver approved, and never lists test files as unplanned. A slice's changed lines are added up per commit, so a fix round that rewrites a line counts it twice, unlike the `slice-size` gate. `structure` matches a scenario's class by keyword and cannot tell whether the class fits the scenario. Assumptions depends on the scout's report keeping its "Assumed" and "Unknown" headings. `--md` carries the ticket page's Coverage as the testing handoff's folded table and none of its other newer parts. **The sanity run.** It proves the service answers the plan's samples on one machine with the other services stubbed, and nothing about a deployed environment. It sends each sample on its own, in the plan's order, against whatever data the service starts with: a scenario that needs an order to exist needs that order in the profile's data, or a `{{variable}}` naming one. It compares the status, the named headers and the body's named fields, and reads nothing else (a published event, a row in the database). `sanity.start` is run as a program with its arguments, not through a shell, so it cannot set an environment variable in front of the command; the hook's blocked commands apply to it. Stopping the service on Windows uses `taskkill`; untested there. The run an agent makes is not recorded, and nothing makes `ready`'s run happen: a no is shown in the pull request as "not tried". **The testing handoff.** Nothing checks that a test sends the plan's sample request or asserts its response: the implementer is told to and the reviewer to look. "Test in code" has the same meaning as "exists" above. A test is "switched off" when a line containing `@Disabled` or `@Ignore` was added to a test file, a comment included; one switched off another way is not seen. Nothing in the handoff says a test ran or passed except the exit checks, and those record the commit they ran on: later commits are not re-run. What the developer states is checked by nobody; the entry names who stated it. The exit check runs the plan's command through the shell as written. The kit refuses to offer the commands it refuses an agent and screens nothing else, so read the command before you say yes. On Windows it runs in `cmd.exe`, where a `./gradlew` line fails; untested there. `structure` accepts a `Manual` row like any other level, so a requirement can pass with no automated test; the ticket page and the pull request name each one. The hook sees an agent's edits to `log.md`, not what a shell command writes there (`sed -i`), as with every entry a person writes; an agent's edit there may not add or remove an HTML comment mark.
 - **Agent share.** It counts lines in commits that carry the trailer. The trailer is an instruction to the agents, not a check: an agent that forgets it is undercounted, and a person can add it by hand. `--since` reads up to 500 pull requests merged into the default branch and says so when it stops there; a rebase merge that fast-forwards is undercounted. A renamed file counts as its full length twice.
 - **Ticket fetch.** `getJiraIssue` is the read tool of Atlassian's Rovo MCP server, and `atlassian/getJiraIssue` allows that one tool of a server configured under the name `atlassian`. The tool needs the Jira site with every call (`cloudId`): set `tracker.site` (`yourcompany.atlassian.net`). First run against a real server in December 2026; with another server or name, keep `tracker.source: manual`.
 - **VS Code.** It reads `.github/hooks/*.json` in Copilot CLI's format. Use a trusted folder, leave `chat.useHooks` on, and set the chat's **Session Target** to **Copilot**: that session runs the same engine as the CLI, with the same tool names and input. The older Local target (to be removed in February 2027) sends other tool names, which the hook also knows (`replace_string_in_file`, `create_file`, `insert_edit_into_file`, `multi_replace_string_in_file`, `apply_patch`, `create_directory`, `run_in_terminal`, `create_and_run_task`), and never reports which agent is calling, so role limits and the ticket workflow do not apply there. Hooks are a preview feature. Untested by the kit.

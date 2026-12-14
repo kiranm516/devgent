@@ -48,6 +48,7 @@ asserts this response, and QE gets it in the pull request:
 ### SC-01
 ```http
 POST /orders
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {"items": [{"sku": "A-1", "quantity": 2}]}
@@ -58,8 +59,11 @@ Content-Type: application/problem+json
 
 {"title": "Bad Request", "detail": "customerId is required"}
 ```
-A downstream scenario adds what the other service answers, the response the test stubs:
-`Customer service answers: 503, empty body`. -->
+`./devgent sanity` sends each request to the service on this machine and compares the answer:
+the status, the headers named, and every field the sample's body names (the answer may hold
+more). Write a value the plan cannot know as `{{token}}` in the request (given with `--var`)
+and as `"<any>"` in the expected body. One request block and one response block per scenario. A downstream scenario adds what the other service
+answers, the response the test stubs: `Customer service answers: 503, empty body`. -->
 
 | ID | Scenario | Class | Covers | Expected result |
 | --- | --- | --- | --- | --- |

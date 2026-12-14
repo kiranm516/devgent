@@ -59,6 +59,8 @@ DANGEROUS = [
     ("overriding a gate, accepting a slice, answering a decision or changing the kit",
      _DEVGENT + r"(override|update|install|models|additions|preset\s+[\"']?\w+|answer|dispose)\b"),
     ("stating what was tested for QE, which the driver does", _DEVGENT + r"handoff\b"),
+    # an agent runs the sanity scenarios to find what fails; the run that is recorded is a person's
+    ("recording a sanity run, which the driver does", _DEVGENT + r"sanity\b[\s\S]*--record\b"),
     # an option may stand between `slice` and its action: `slice -t ABC-1 accept S-01`
     ("accepting a slice", _DEVGENT + r"slice\b%s\baccept\b" % _SEG),
     ("sending the ticket to GitHub or approving it, which a person confirms",
@@ -72,7 +74,8 @@ DANGEROUS = [
     ("writing a human-only log entry",
      r"\boverride\s+[a-z-]+(:S-\d+)?\s+by\b|\bslice\s+S-\d+\s+accepted\b|\bagreed\s+(idea|plan)\s+by\b"
      r"|\bhandoff\s+(not-tested|risk|exercise|verified)\s+by\s+[^:\n]+:"
-     r"|\bcheck\s+S-\d+\s+by\s+[^:\n]+:\s+(passed|failed)\s+at\s+[0-9a-f]+\+?,"),
+     r"|\bcheck\s+S-\d+\s+by\s+[^:\n]+:\s+(passed|failed)\s+at\s+[0-9a-f]+\+?,"
+     r"|\bsanity\s+SC-\d+\s+by\s+[^:\n]+:\s+(passed|failed)\s+at\s+[0-9a-f]+"),
 ]
 _SEP = r"[\\/]"
 SECRET_PATH = re.compile(
@@ -85,7 +88,8 @@ _SAFE_ENV = re.compile(r"\.env\.(example|sample|template|dist)\b")
 _MESSAGE = re.compile(r"(\s-[a-zA-Z]*m|\s--message)(\s+|=)('[^']*'|\"[^\"$`]*\")")
 # words an agent may not put into log.md: those entries belong to a human
 HUMAN_ONLY_LOG = re.compile(r"override|accepted|agreed (idea|plan)|handoff (not-tested|risk|exercise|verified) by [^:\n]+:"
-                            r"|check S-\d+ by [^:\n]+: (passed|failed) at [0-9a-f]+\+?,", flags=re.I)
+                            r"|check S-\d+ by [^:\n]+: (passed|failed) at [0-9a-f]+\+?,"
+                            r"|sanity SC-\d+ by [^:\n]+: (passed|failed) at [0-9a-f]+", flags=re.I)
 ROLE_RULES = (
     # (role name, predicate(path, ticket_file, settings) -> allowed, description). A role matches
     # when the name stands alone in the agent's name: `reviewer` and `acme:reviewer` are the
@@ -230,7 +234,7 @@ def dropped_entries(current, args):
     replacements or by writing the whole file without them. Taking out a failed check leaves
     the pass before it showing, so these stay as the driver wrote them; an override or an
     acceptance gains an agent nothing by going."""
-    kept = [e for e in tk.human_entries(current) if e.startswith(("check ", "handoff "))]
+    kept = [e for e in tk.human_entries(current) if e.startswith(("check ", "handoff ", "sanity "))]
     swapped, texts, paired = current, [], set()
     for old, new in _replacements(args):
         texts.append(current.replace(old, new))
@@ -380,8 +384,9 @@ def check_write(root, settings, rel, raw, role, approval=tk.plan_approval, waive
             ))
         if dropped_entries(current, args or {}):
             deny("override", (
-                "this edit would remove or change an exit-check or handoff entry in log.md. The driver "
-                "wrote those (`./devgent slice accept`, `./devgent handoff`): leave them as they are"
+                "this edit would remove or change an exit-check, sanity or handoff entry in log.md. The driver "
+                "wrote those (`./devgent slice accept`, `./devgent ready`, `./devgent handoff`): leave them as "
+                "they are"
             ))
         if comment_marks(current, args or {}):
             deny("override", (
@@ -390,10 +395,10 @@ def check_write(root, settings, rel, raw, role, approval=tk.plan_approval, waive
             ))
     if ticket_file == "log.md" and any(HUMAN_ONLY_LOG.search(text) for text in [raw or ""] + _strings(args or {})):
         deny("override", (
-            "override, slice-accepted, agreed, check and handoff entries are written by a human (`./devgent "
+            "override, slice-accepted, agreed, check, sanity and handoff entries are written by a human (`./devgent "
             "override`, `./devgent slice accept`, `./devgent agree`, `./devgent handoff`). An agent edit to "
             "log.md may not contain the words 'override', 'accepted', 'agreed idea', 'agreed plan', "
-            "'check S-nn by <name>: passed' or 'handoff <field> by <name>:': append your own line without "
+            "'check S-nn by <name>: passed', 'sanity SC-nn by <name>: passed' or 'handoff <field> by <name>:': append your own line without "
             "quoting existing ones"
         ))
     if not kit_agent(role):

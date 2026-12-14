@@ -14,6 +14,27 @@ If you add `.github/agent-additions/`, add `.github/agent-additions/**` to the p
 `workflow-gates` tier rule. Otherwise none required. A plan already in flight must name a class on every scenario row to pass `structure`:
 add a `Class` column to its scenario table (see "The ticket page" below).
 
+### A sanity run before the pull request
+
+Settings: to let the kit start the service, set the new `sanity.start` (see below). Without it
+`./devgent sanity` uses a service you started yourself. Otherwise none required.
+
+- New command `./devgent sanity [SC-01 ...]`: sends each scenario's sample request from the
+  plan to the service running on this machine and compares the answer with the sample response
+  (the status, the headers named, every field the body names). The kit makes the comparison, so
+  the result is the same whoever runs it. `--var name=value` or `DEVGENT_SANITY_<NAME>` fills a
+  `{{name}}` in a sample; `"<any>"` in an expected body matches any value.
+- New settings `sanity.start`, `sanity.base_url`, `sanity.ready_path` and `sanity.timeout`. With
+  `start` set, the kit starts the service (a profile with the other services stubbed), waits
+  for it, sends the samples and stops it. `base_url` must be localhost.
+- The implementer is told to run it on the scenarios a slice delivers and to fix what fails.
+  `./devgent ready` offers to run it in front of the driver, records each scenario's result
+  with the commit, and after a failure asks whether to go on. `./devgent sanity --record` does
+  the same by hand; agents cannot record a run or write its entries.
+- The testing handoff shows the recorded run per scenario: passed, failed with what differed,
+  or not tried.
+- No gate reads it.
+
 ### A testing handoff for QE
 
 - The pull request description (`./devgent view --md`, which `submit` and `ready` write) now

@@ -29,6 +29,8 @@ DEFAULTS = {
     "approval": {"plan": "driver"},
     # false: a ticket's folder stays out of git, and the gates read it from the working tree
     "record": {"commit": True},
+    # `./devgent sanity`: where the service answers once it runs on this machine
+    "sanity": {"base_url": "http://localhost:8080", "ready_path": "/actuator/health", "timeout": 120},
 }
 LOG_SOURCES = ("manual", "dynatrace-mcp")
 TICKET_SOURCES = ("manual", "atlassian-mcp")
@@ -50,6 +52,7 @@ KNOWN = {
     "ai_share": ("trailer", "source_trailer"), "pr": ("labels",), "models": ROLES, "scratch": ("dir",),
     "tracker": ("source", "site", "acceptance_field"), "launch": ("command",),
     "approval": ("plan",), "record": ("commit",),
+    "sanity": ("start", "base_url", "ready_path", "timeout"),
     "investigation": ("dir", "source", "timezone", "correlation", "app_packages", "redact"),
 }
 
@@ -280,6 +283,18 @@ class Settings:
             if not isinstance(data["record"]["commit"], bool):
                 raise ValueError("record.commit must be true or false")
             self.commit_record = data["record"]["commit"]
+            sanity = data["sanity"]
+            # the command that starts the service on this machine for `./devgent sanity`, if any
+            self.sanity_start = str(sanity.get("start") or "").strip() or None
+            self.sanity_url = str(sanity["base_url"]).strip().rstrip("/")
+            self.sanity_ready = "/" + str(sanity["ready_path"]).strip().lstrip("/")
+            if not str(sanity["timeout"]).strip().isdigit() or int(sanity["timeout"]) < 1:
+                raise ValueError("sanity.timeout must be a number of seconds, 1 or more")
+            self.sanity_timeout = int(sanity["timeout"])
+            host = re.match(r"https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(/|$)", self.sanity_url)
+            if not host:
+                raise ValueError("sanity.base_url must be on this machine (http://localhost:<port>): the sanity "
+                                 "run sends the plan's sample requests, and they go to no shared environment")
             if not self.commit_record and self.plan_approver == "second-person":
                 raise ValueError("approval.plan: second-person needs record.commit: true (the second person "
                                  "reads and approves the plan on the pull request)")
