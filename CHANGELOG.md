@@ -14,6 +14,13 @@ If you add `.github/agent-additions/`, add `.github/agent-additions/**` to the p
 `workflow-gates` tier rule. Otherwise none required. A plan already in flight must name a class on every scenario row to pass `structure`:
 add a `Class` column to its scenario table (see "The ticket page" below).
 
+### Fixes
+
+- On Windows, `./devgent go`, `status` and `check` crashed with `UnicodeDecodeError` and
+  `'NoneType' object has no attribute 'strip'` when a diff held a character outside the
+  console's code page. The kit now reads the output of `git` and `gh` as UTF-8 everywhere, and
+  a byte that is not UTF-8 no longer stops it.
+
 ### Knowing what comes next in `./devgent go`
 
 - The task `go` hands the architect or the reviewer for an incomplete plan now names what

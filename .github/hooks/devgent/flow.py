@@ -916,7 +916,7 @@ def _run(root, argv, stdin=None):
     name = " ".join(argv[:3])
     try:
         proc = subprocess.run(argv, cwd=root, input=stdin, timeout=180, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, universal_newlines=True)
+                              stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise FlowError("`%s` did not run (%s)" % (name, type(exc).__name__))
     if proc.returncode:

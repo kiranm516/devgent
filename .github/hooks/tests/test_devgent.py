@@ -452,6 +452,21 @@ class RepoTest(unittest.TestCase):
         return subprocess.run(["git", "-C", self.root] + list(args), check=True,
                               stdout=subprocess.PIPE, universal_newlines=True).stdout.strip()
 
+    def test_git_output_that_is_not_utf8_is_still_read(self):
+        """Windows decoded git's output as cp1252 and `go` crashed on a diff it could not decode."""
+        path = os.path.join(self.root, "src", "legacy.properties")
+        os.makedirs(os.path.dirname(path))
+        with open(path, "wb") as fh:
+            fh.write(b"name=caf\xe9 \x90\n" + "sign=\u2713\n".encode("utf-8"))
+        self.commit("a file in another encoding")
+        diff = tk.git(self.root, "diff", "main...HEAD")
+        self.assertIn("name=caf", diff)
+        self.assertIn("sign=\u2713", diff)
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        self.assertEqual(ci._own_changes(self.root, ticket, "main", "HEAD"),
+                         ci._own_changes(self.root, ticket, "main", "HEAD"))
+        self.assertTrue(ci._own_changes(self.root, ticket, "main", "HEAD"))
+
     def plan_approver(self, who):
         path = os.path.join(self.root, config.SETTINGS_PATH)
         with open(path, encoding="utf-8") as fh:

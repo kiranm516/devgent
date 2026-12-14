@@ -155,7 +155,7 @@ def _own_changes(root, ticket, base, rev):
     Line numbers do not count, so merging the base branch in keeps it stable."""
     diff = tk.git(root, "diff", "%s...%s" % (base, rev), "--", ".", ":(exclude)" + ticket.dir)
     proc = subprocess.run(["git", "-C", root, "patch-id", "--stable"], input=diff + "\n",
-                          stdout=subprocess.PIPE, universal_newlines=True)
+                          stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
     return proc.stdout.split()[:1]
 
 

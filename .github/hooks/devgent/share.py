@@ -57,7 +57,7 @@ def branch(root, settings, base, head="HEAD"):
 def _gh(root, argv):
     try:
         proc = subprocess.run(["gh"] + argv, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              universal_newlines=True, timeout=120)
+                              encoding="utf-8", errors="replace", timeout=120)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ShareError("cannot run gh: %s" % exc)
     if proc.returncode != 0:
