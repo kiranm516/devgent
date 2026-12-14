@@ -913,6 +913,21 @@ def _handoff_markdown(model, cell):
                 for ident, text, what in left if ident in scenarios]
         out += [line for line in model.left_for_qe.splitlines() if line.strip()]
     if model.examples:
+        from . import sanity  # here, not at the top: only this part needs it
+        out += ["", "**Scenarios tried against the running service** (the kit sent each sample request to the "
+                    "service on the developer's machine and compared the answer with the sample)", ""]
+        for sid, text, _ in model.scenarios:
+            who, result, sha, detail, mark = log.sanity.get(sid) or (None,) * 5
+            if who:
+                tried = "%s on commit `%s`%s (%s)" % (
+                    "passed" if result == "passed" else "**failed**: %s," % cell(detail), sha.rstrip("+"),
+                    " plus uncommitted changes" if sha.endswith("+") else "", cell(who))
+                if mark and sid in model.examples and mark != sanity.digest(model.examples[sid]):
+                    tried += "; **the sample has changed since**, so this says nothing about the one below"
+            else:
+                tried = "not tried" + ("" if sid in model.examples else ": the plan has no sample for it")
+            out.append("- %s %s: %s" % (sid, cell(text), tried))
+    if model.examples:
         out += ["", "<details><summary><b>Sample requests and responses</b>, per scenario (from plan.md; the "
                     "tests named below send these)</summary>"]
         for sid, text, _ in model.scenarios:
@@ -970,7 +985,8 @@ def markdown(settings, ticket):
     for QE, and the review."""
     model = Model(settings, ticket)
     plan, log = model.plan, model.log
-    cell = lambda text: " ".join((text or "").split()).replace("|", "\\|")
+    # one line of a table or a list: no cell break, and no comment mark that would hide what follows
+    cell = lambda text: " ".join((text or "").split()).replace("|", "\\|").replace("<!--", "&lt;!--")
     out = ["## %s: %s, %s" % (ticket.id, plan.tier, log.state or "state unknown"), ""]
     queue = model.queue()
     out.append("### Needs you" if queue else "Nothing is waiting for a human.")

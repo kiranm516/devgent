@@ -48,6 +48,11 @@ test that sends something else proves a different thing than QE was told.
   work with `WebClient` or Feign. Adding WireMock where there is none is a dependency change:
   put it in the plan as a decision, do not add it in a slice.
 
+`./devgent sanity` sends the same samples to the service once it runs on the machine, started
+by `sanity.start` in `.github/devgent.yml`: a profile that points the clients at WireMock
+(standalone, or started by the application in that profile) so no other service is needed. It
+is a second check from outside the test suite, not a replacement for the tests.
+
 A stub proves the service handles the answer the plan wrote down. It does not prove the other
 service sends that answer: that is a contract test, or a row left for QE.
 

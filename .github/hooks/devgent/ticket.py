@@ -274,6 +274,9 @@ class Log:
         self.agreed = None  # idea mode: who agreed to the idea plan, and which version
         self.plan_agreed = None  # `approval.plan: driver`: (who, digest of the plan.md agreed to), the latest
         self.handoff = {}  # HANDOFF field -> (who stated it, the text), the latest
+        # scenario -> (who ran the sanity run that recorded it, passed or failed, commit, what differed,
+        # the mark of the sample it was held to)
+        self.sanity = {}
         # slice -> (who ran its exit check at `slice accept`, passed or failed, commit, command, result line)
         self.checks = {}
         for line in lines[1:]:
@@ -306,6 +309,12 @@ class Log:
                 cm = re.match(r"(S-\d+) by ([^:]+): (passed|failed) at ([0-9a-f]+\+?), `([^`]+)`: (.*)$", rest)
                 if cm:
                     self.checks[cm.group(1)] = (cm.group(2).strip(),) + cm.groups()[2:]
+            elif kind == "sanity":
+                nm = re.match(r"(SC-\d+) by ([^:]+): (passed|failed) at ([0-9a-f]+\+?)(?: sample ([0-9a-f]+))?"
+                              r"(?:: (.*))?$", rest)
+                if nm:
+                    self.sanity[nm.group(1)] = (nm.group(2).strip(), nm.group(3), nm.group(4), nm.group(6) or "",
+                                                nm.group(5) or "")
             elif kind == "handoff":
                 hm = re.match(r"([a-z-]+) by ([^:]+): (\S.*)$", rest)
                 if hm and hm.group(1) in dict(HANDOFF):
@@ -331,6 +340,7 @@ def human_entries(text):
         m = Log.ENTRY.match(line.rstrip("\r"))
         if m and (m.group(2) in ("override", "agreed")
                   or (m.group(2) == "handoff" and re.match(r"(%s) by [^:]+:" % "|".join(dict(HANDOFF)), m.group(3)))
+                  or (m.group(2) == "sanity" and re.match(r"SC-\d+ by [^:]+: (passed|failed) at [0-9a-f]+", m.group(3)))
                   or (m.group(2) == "check" and re.match(r"S-\d+ by [^:]+: (passed|failed) at [0-9a-f]+\+?,", m.group(3)))
                   or (m.group(2) == "slice" and re.match(r"S-\d+ accepted\b", m.group(3)))):
             out.append("%s %s" % (m.group(2), " ".join(m.group(3).split())))

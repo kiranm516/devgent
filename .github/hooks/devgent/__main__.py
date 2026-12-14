@@ -44,6 +44,11 @@ Every day
   check                          run the pull request gates locally, on what is committed
   view [--open|--md|--business]  the ticket page: needs you, assumptions, behaviour, coverage, slices, drift
                                  (--md: a summary for the pull request, `gh pr edit --body-file -`)
+  sanity [SC-01 ...]             send each scenario's sample request from the plan to the service on
+                                 this machine and compare the answer with the sample response;
+                                 `sanity.start` in the settings starts and stops the service.
+                                 --var token=... fills a {{token}}; --record (the driver) writes
+                                 the result into log.md for the pull request, as `ready` offers to
   handoff [<field> "<text>"]     tell QE what the kit cannot know, before `ready`: alone it asks
                                  four questions (what was not tested, where it could break, how
                                  to try it, what you checked by hand); with a field (not-tested,
@@ -119,6 +124,8 @@ COMMANDS = (
         ("submit", "commit the ticket folder, run the gates, push and open the pull request", ["submit"]),
         ("slice", "move a slice forward: start, review (the implementer), accept (after you read it)",
          ["slice accept S-01", 'slice review S-01 -m "<report>"', 'slice start S-01 --reopen "F-01"']),
+        ("sanity", "send the plan's sample requests to the service on this machine and compare the answers",
+         ["sanity", "sanity SC-01 SC-03", "sanity --var token=$TOKEN", "sanity --record"]),
         ("handoff", "tell QE what was not tested, where it could break and how to try the change (asks, at a terminal)",
          ["handoff", 'handoff not-tested "concurrent updates: no test, needs two instances"',
           'handoff exercise "flag orders.validate on; POST /orders without customerId gives 400"']),
@@ -166,7 +173,7 @@ COMMANDS = (
 )
 # commands that act on one ticket and so take `-t <ticket-id>`
 TICKET_COMMANDS = ("status", "go", "next", "submit", "approve", "agree", "ready", "slice", "state", "override", "stats", "view",
-                   "check", "tier", "share", "answer", "dispose", "handoff")
+                   "check", "tier", "share", "answer", "dispose", "handoff", "sanity")
 
 
 def _parser():
@@ -231,6 +238,12 @@ def _parser():
     p = sub.add_parser("answer")
     p.add_argument("decision")
     p.add_argument("answer", nargs="+")
+    p = sub.add_parser("sanity")
+    p.add_argument("scenarios", nargs="*", metavar="SC-nn", help="only these scenarios (default: every one with a sample)")
+    p.add_argument("--var", action="append", metavar="NAME=VALUE",
+                   help="the value of a {{name}} in a sample; DEVGENT_SANITY_<NAME> in the environment does the same")
+    p.add_argument("--record", action="store_true",
+                   help="write the result into log.md, for the pull request (the driver; agents cannot)")
     p = sub.add_parser("handoff")
     p.add_argument("field", nargs="?")
     p.add_argument("text", nargs="*")
@@ -627,6 +640,8 @@ def main(argv=None):
         flow.slice_step(root, args.action, args.slice, message=args.message, reopen=args.reopen)
     elif args.cmd == "state":
         flow.set_state(root, args.state, " ".join(args.reason))
+    elif args.cmd == "sanity":
+        return flow.sanity(root, args.scenarios, args.record, args.var)
     elif args.cmd == "handoff":
         flow.handoff(root, args.field, " ".join(args.text))
     elif args.cmd == "answer":

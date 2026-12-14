@@ -8,9 +8,13 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
+import urllib.request
 
 from devgent import __main__ as cli, ci, config, context, doctor, flow, hook, install, logs, refs, share, stats, ticket as tk, view
 
@@ -233,7 +237,8 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(sparse.production_paths, ["**/src/main/**"])
         self.assertEqual(sorted(sparse.defaulted), [
             "ai_share.trailer", "approval.plan", "artifact_root", "investigation.dir", "investigation.source", "launch.command",
-            "record.commit", "review.max_fix_rounds", "review.max_plan_objections", "scratch.dir",
+            "record.commit", "review.max_fix_rounds", "review.max_plan_objections", "sanity.base_url",
+            "sanity.ready_path", "sanity.timeout", "scratch.dir",
             "slice.max_production_lines", "slice.production_paths", "slice.test_paths", "tracker.source"])
         self.assertEqual((sparse.ai_trailer, sparse.pr_labels, sparse.models, sparse.ticket_source),
                          (("AI-Codegen", "true"), [], {}, "manual"))
@@ -2515,6 +2520,241 @@ Validate in the service; the controller stays as it is.
         self.assertLess(out.index("### Testing handoff"), out.index("### Decisions"))
         self.write("docs/agent-work/ABC-1/plan.md", plan())
         self.assertNotIn("Sample requests", self.run_cli("view", "--md")[1])
+
+    SERVICE = (
+        "import json, sys\n"
+        "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
+        "class H(BaseHTTPRequestHandler):\n"
+        "    def log_message(self, *a): pass\n"
+        "    def answer(self, code, body, kind='application/problem+json;charset=UTF-8'):\n"
+        "        data = json.dumps(body).encode()\n"
+        "        self.send_response(code); self.send_header('Content-Type', kind)\n"
+        "        self.send_header('Content-Length', str(len(data))); self.end_headers(); self.wfile.write(data)\n"
+        "    def do_GET(self):\n"
+        "        if self.path == '/redir':\n"
+        "            self.send_response(302); self.send_header('Location', 'http://127.0.0.1:1/elsewhere')\n"
+        "            self.send_header('Content-Length', '0'); return self.end_headers()\n"
+        "        if self.path == '/missing': return self.answer(404, {'title': 'Not Found'})\n"
+        "        self.answer(200, {'status': 'UP', 'count': 10}, 'application/json')\n"
+        "    def do_POST(self):\n"
+        "        body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')\n"
+        "        if self.headers.get('Authorization') != 'Bearer t0k': return self.answer(401, {'title': 'Unauthorized'})\n"
+        "        if 'customerId' not in body:\n"
+        "            return self.answer(400, {'title': 'Bad Request', 'detail': 'customerId is required', 'traceId': 'x1'})\n"
+        "        self.answer(201, {'id': 'o-77', 'customerId': body['customerId'], 'lines': [{'sku': 'A'}]}, 'application/json')\n"
+        "HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()\n")
+    SAMPLES = (
+        "\n### SC-01\n```http\nPOST /orders\nAuthorization: Bearer {{token}}\n\n{\"items\": []}\n```\n"
+        "```http\nHTTP/1.1 400\nContent-Type: application/problem+json\n\n"
+        "{\"title\": \"Bad Request\", \"detail\": \"customerId is required\"}\n```\n"
+        "\n### SC-02\n```http\nPOST /orders\nAuthorization: Bearer {{token}}\n\n{\"customerId\": \"c-1\"}\n```\n"
+        "```http\nHTTP/1.1 201\n\n{\"id\": \"<any>\", \"customerId\": \"c-1\", \"lines\": [{\"sku\": \"A\"}]}\n```\n"
+        "\n## Design\n")
+
+    def service(self, samples=None, start=True):
+        """A ticket whose plan carries samples, and settings that start a small service for them."""
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        self.write("service.py", self.SERVICE)
+        path = os.path.join(self.root, config.SETTINGS_PATH)
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        command = '"%s" service.py %d' % (sys.executable, port) if start else ""
+        text = re.sub(r"(?m)^sanity:\n  start:.*\n  base_url: \S+\n  ready_path: \S+\n  timeout: \d+$",
+                      "sanity:\n  start: '%s'\n  base_url: http://localhost:%d\n  ready_path: /health\n  timeout: 20"
+                      % (command, port), text)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        self.ticket(log="state: IN_REVIEW\n\n## Entries\n")
+        self.write("docs/agent-work/ABC-1/plan.md", plan().replace("\n## Design\n", samples or self.SAMPLES))
+        self.commit("samples")
+        return tk.Ticket(self.root, self.settings, "ABC-1"), port
+
+    def test_sanity_starts_the_service_sends_the_samples_and_stops_it(self):
+        ticket, port = self.service()
+        code, out = self.run_cli("sanity", "--var", "token=t0k")
+        self.assertEqual(code, 0, out)
+        self.assertIn("SC-01  passed", out)
+        self.assertIn("SC-02  passed", out)  # more fields than the sample names, and "<any>" for the id
+        self.assertIn("2 passed, 0 failed, 0 not sent", out)
+        self.assertIn("stopped the service", out)
+        self.assertIn("not recorded", out)
+        self.assertEqual(ticket.log().sanity, {})
+        with self.assertRaises(OSError):  # nothing is left listening
+            socket.create_connection(("127.0.0.1", port), timeout=2).close()
+        # without the token the request cannot be sent, and the run says what it needs
+        code, out = self.run_cli("sanity", "SC-01")
+        self.assertIn("SC-01  skipped", out)
+        self.assertIn("needs {{token}} (--var token=<value>, or DEVGENT_SANITY_TOKEN in the environment)", out)
+        self.assertNotIn("SC-02", out)
+
+    def test_a_recorded_sanity_run_reaches_the_pull_request_and_a_failure_says_what_differed(self):
+        ticket, _ = self.service(self.SAMPLES.replace("HTTP/1.1 201", "HTTP/1.1 200")
+                                 .replace('"detail": "customerId is required"', '"detail": "customer is required"'))
+        os.environ["DEVGENT_SANITY_TOKEN"] = "t0k"
+        self.addCleanup(os.environ.pop, "DEVGENT_SANITY_TOKEN", None)
+        code, out = self.run_cli("sanity", "--record")
+        self.assertEqual(code, 1)
+        self.assertIn('POST /orders: body.detail: expected "customer is required", got "customerId is required"', out)
+        self.assertIn("POST /orders: status 201, expected 200", out)
+        log = ticket.log()
+        self.assertEqual((log.sanity["SC-01"][0], log.sanity["SC-01"][1], log.sanity["SC-02"][1]),
+                         ("Test Driver", "failed", "failed"))
+        out = self.run_cli("view", "--md")[1]
+        self.assertIn("**Scenarios tried against the running service**", out)
+        self.assertIn("- SC-02 Valid order: **failed**: POST /orders: status 201, expected 200, on commit `", out)
+        # an agent runs it to see what fails; the recorded run and its entries are a person's
+        self.assertIsNone(self.pre("bash", {"command": "./devgent sanity SC-01 --var token=t0k"}))
+        self.assertIn("dangerous-action", self.pre("bash", {"command": "./devgent sanity --record"}))
+        path = "docs/agent-work/ABC-1/log.md"
+        self.assertIn("[devgent:override]", self.pre("edit", {"path": path, "old_str": "failed at", "new_str": "passed at"}))
+        self.assertIn("written by a human", self.pre(
+            "edit", {"path": path, "new_str": "- 2026-12-14 sanity SC-01 by Sam: passed at abc1234"}))
+
+    def test_ready_offers_the_sanity_run_and_the_driver_decides_after_a_failure(self):
+        ticket, _ = self.service(self.SAMPLES.replace("HTTP/1.1 201", "HTTP/1.1 200"))
+        os.environ["DEVGENT_SANITY_TOKEN"] = "t0k"
+        self.addCleanup(os.environ.pop, "DEVGENT_SANITY_TOKEN", None)
+        replies, asked = ["n"], []
+        for name, value in (("_interactive", lambda: True), ("_ask", lambda prompt: asked.append(prompt) or replies.pop(0))):
+            self.addCleanup(setattr, flow, name, getattr(flow, name))
+            setattr(flow, name, value)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            flow._offer_sanity(self.root, ticket)  # a no: nothing runs
+            self.assertEqual(ticket.log().sanity, {})
+            replies += ["y", "n"]
+            with self.assertRaises(flow.FlowError):  # one fails, and the driver stops there
+                flow._offer_sanity(self.root, ticket)
+            self.assertEqual(ticket.log().sanity["SC-01"][1], "passed")
+            replies += ["y", "y"]
+            flow._offer_sanity(self.root, ticket)  # or goes on, with the failure in the pull request
+        self.assertIn("Run the plan's 2 sample requests", asked[0])
+        self.assertIn("sanity run skipped", out.getvalue())
+        self.assertEqual(self.git("status", "--porcelain", "--", "docs/agent-work"), "")  # the record is committed
+        flow._interactive = lambda: False
+        flow._offer_sanity(self.root, ticket)  # no terminal: nothing is asked
+        self.assertEqual(len(asked), 5)
+
+    def test_sanity_says_what_is_missing(self):
+        self.ticket(log="state: IN_REVIEW\n\n## Entries\n")
+        self.assertIn("plan.md has no sample to send", self.run_cli_error("sanity"))
+        ticket, port = self.service(start=False)
+        error = self.run_cli_error("sanity", "--var", "token=t0k")
+        self.assertIn("nothing answers at http://localhost:%d/health" % port, error)
+        self.assertIn("`sanity.start`", error)
+        self.assertIn("SC-09 is not a scenario", self.run_cli_error("sanity", "SC-09"))
+        with self.assertRaises(config.ConfigError):
+            config.load_settings(REPO, open(os.path.join(REPO, config.SETTINGS_PATH)).read().replace(
+                "base_url: http://localhost:8080", "base_url: https://orders.dev.example.com"))
+
+    def test_sanity_stays_on_this_machine_and_leaves_nothing_running(self):
+        from devgent import sanity
+        ticket, port = self.service()
+        base = "http://localhost:%d" % port
+        proc = subprocess.Popen([sys.executable, os.path.join(self.root, "service.py"), str(port)])
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        for _ in range(50):
+            if sanity._answers(base + "/health"):
+                break
+            time.sleep(0.1)
+        # a redirect is the answer, and nothing of the request follows it
+        redirect = sanity.parse("```http\nGET /redir\nAuthorization: Bearer t\n```\n```http\nHTTP/1.1 302\n"
+                                "Location: http://127.0.0.1:1/<any>\n```")[0]
+        self.assertIsNone(sanity.compare(redirect, *sanity.send(base, redirect)))
+        # a path cannot make another host of the URL
+        self.assertIn("must start with one `/`", sanity.parse("```http\nGET .evil.example/x\n```\n```http\nHTTP/1.1 200\n```")[1])
+        with self.assertRaises(ValueError):
+            sanity._open(urllib.request.Request("http://localhost.evil.example/x"), 1)
+        # something on the port that does not answer the ready path is not the service
+        settings = tk.load_settings(self.root)
+        settings.sanity_ready = "/missing"
+        with self.assertRaises(sanity.SanityError) as ctx:
+            sanity.Service(self.root, settings).__enter__()
+        self.assertIn("answers 404", str(ctx.exception))
+        proc.kill()
+        proc.wait()
+        # a start command that never comes up is stopped when the wait ends, and when it is interrupted
+        settings = tk.load_settings(self.root)
+        settings.sanity_start, settings.sanity_timeout = '"%s" -c "import time; time.sleep(60)"' % sys.executable, 1
+        service = sanity.Service(self.root, settings)
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(sanity.SanityError):
+            service.__enter__()
+        self.assertIsNone(service.proc)
+        settings.sanity_timeout, real = 30, sanity._answers
+        service = sanity.Service(self.root, settings)
+
+        def interrupt(url):  # Ctrl-C while the kit waits for the service
+            raise KeyboardInterrupt
+        sanity._answers = interrupt
+        self.addCleanup(setattr, sanity, "_answers", real)
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(KeyboardInterrupt):
+            service.__enter__()
+        self.assertIsNone(service.proc)
+        sanity._answers = real
+        settings.sanity_start = "'unbalanced"
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(sanity.SanityError):
+            sanity.Service(self.root, settings).__enter__()
+
+    def test_a_recorded_result_holds_no_secret_no_markup_and_knows_its_sample(self):
+        samples = self.SAMPLES.replace("POST /orders\nAuthorization: Bearer {{token}}\n\n{\"items\": []}",
+                                       "POST /orders?key={{key}}\nAuthorization: Bearer {{token}}\n\n{\"items\": []}")
+        samples = samples.replace("HTTP/1.1 400", "HTTP/1.1 409")
+        ticket, _ = self.service(samples)
+        code, out = self.run_cli("sanity", "SC-01", "--var", "token=t0k", "--var", "key=S3CRET", "--record")
+        self.assertEqual(code, 1)
+        with open(os.path.join(self.root, "docs/agent-work/ABC-1/log.md")) as fh:
+            log = fh.read()
+        self.assertNotIn("S3CRET", log + out)
+        self.assertIn("POST /orders?key={{key}}: status 400, expected 409", log)
+        self.assertNotIn("has changed since", self.run_cli("view", "--md")[1])
+        self.write("docs/agent-work/ABC-1/plan.md", plan().replace("\n## Design\n", samples.replace("HTTP/1.1 409", "HTTP/1.1 400")))
+        self.assertIn("**the sample has changed since**", self.run_cli("view", "--md")[1])
+        # however the command is spelled, an agent does not record a run
+        for command in ("./devgent sanity --var 'x=a;b' --record", "./devgent sanity --var x='a|b' --record SC-01"):
+            self.assertIn("dangerous-action", self.pre("bash", {"command": command}), command)
+        # nothing sent, nothing recorded
+        self.assertIn("nothing was sent, so nothing is recorded", self.run_cli("sanity", "SC-02", "--record")[1])
+        # the service's own text cannot open a comment in log.md or in the description
+        ticket.append_log("sanity SC-02 by Test Driver: failed at abc1234 sample 00000000: body is not JSON: &lt;!-- page")
+        self.assertEqual(len(tk.human_entries(ticket.read("log.md"))), 2)
+
+    def run_cli_error(self, *argv):
+        with self.assertRaises(flow.FlowError) as ctx:
+            self.run_cli(*argv)
+        return str(ctx.exception)
+
+    def test_sample_parsing_and_comparison(self):
+        from devgent import sanity
+        sample, why = sanity.parse("```http\nGET /orders/7?expand=lines\nAccept: application/json\n```\n"
+                                   "```http\nHTTP/1.1 200 OK\nContent-Type: application/json\n\n{\"lines\": [{\"sku\": \"A\"}]}\n```")
+        self.assertEqual((why, sample.method, sample.path, sample.headers, sample.status),
+                         (None, "GET", "/orders/7?expand=lines", {"Accept": "application/json"}, 200))
+        json_type = {"content-type": "application/json;charset=UTF-8"}
+        self.assertIsNone(sanity.compare(sample, 200, json_type, '{"lines": [{"sku": "A", "qty": 2}], "id": 7}'))
+        self.assertEqual(sanity.compare(sample, 200, json_type, '{"lines": []}'), "body.lines: expected a list of 1, got []")
+        self.assertEqual(sanity.compare(sample, 200, {"Content-Type": "text/html"}, "{}"),
+                         "header Content-Type: expected application/json, got text/html")
+        self.assertEqual(sanity.compare(sample, 200, json_type, "<html>"), "body is not JSON: <html>")
+        self.assertIn("no expected response", sanity.parse("```http\nGET /x\n```")[1])
+        self.assertIn("more than one request or response", sanity.parse(
+            "```http\nGET /x\n```\n```http\nHTTP/1.1 503\n```\n```http\nHTTP/1.1 502\n```")[1])
+        # only `<any>` matches anything; a number is a number; a header is held to its whole value
+        exact = sanity.parse("```http\nGET /x\n```\n```http\nHTTP/1.1 200\nSet-Cookie: a=1; HttpOnly\n\n"
+                             "{\"state\": \"<none>\", \"id\": \"{{order}}\", \"n\": 10}\n```")[0]
+        self.assertIsNone(sanity.fill(exact, {"order": "o-1"}))
+        cookie = {"Set-Cookie": "a=1; HttpOnly"}
+        self.assertIsNone(sanity.compare(exact, 200, cookie, '{"state": "<none>", "id": "o-1", "n": 10.0}'))
+        self.assertIn("body.state", sanity.compare(exact, 200, cookie, '{"state": "ACTIVE", "id": "o-1", "n": 10}'))
+        self.assertIn("body.id", sanity.compare(exact, 200, cookie, '{"state": "<none>", "id": "WRONG", "n": 10}'))
+        self.assertIn("body.n", sanity.compare(exact, 200, cookie, '{"state": "<none>", "id": "o-1", "n": true}'))
+        self.assertIn("header Set-Cookie", sanity.compare(exact, 200, {"Set-Cookie": "a=1"}, "{}"))
+        with self.assertRaises(config.ConfigError):
+            config.load_settings(REPO, open(os.path.join(REPO, config.SETTINGS_PATH)).read().replace("timeout: 120", "timeout: abc"))
+        self.assertIn("no request", sanity.parse("just words")[1])
+        noted = sanity.parse("```http\nGET /x\nAuthorization: Bearer <the owner's token>\n```\n```http\nHTTP/1.1 200\n```")[0]
+        self.assertIn("write it as a {{variable}}", sanity.fill(noted, {}))
 
     def test_manual_rows_and_the_plans_charters_are_left_for_qe(self):
         self.ticket(log=self.APPROVED_LOG)
