@@ -58,6 +58,7 @@ DANGEROUS = [
     ("secret access", r"\bgh\s+(auth\s+token|secret)\b"),
     ("overriding a gate, accepting a slice, answering a decision or changing the kit",
      _DEVGENT + r"(override|update|install|models|additions|preset\s+[\"']?\w+|answer|dispose)\b"),
+    ("stating what was tested for QE, which the driver does", _DEVGENT + r"handoff\b"),
     # an option may stand between `slice` and its action: `slice -t ABC-1 accept S-01`
     ("accepting a slice", _DEVGENT + r"slice\b%s\baccept\b" % _SEG),
     ("sending the ticket to GitHub or approving it, which a person confirms",
@@ -69,7 +70,9 @@ DANGEROUS = [
     ("opening onboarding", _DEVGENT + r"onboard\b(?!\s+--report\s*$)"),
     ("reopening an accepted slice", _DEVGENT + r"slice\b%s--reopen\b" % _SEG),
     ("writing a human-only log entry",
-     r"\boverride\s+[a-z-]+(:S-\d+)?\s+by\b|\bslice\s+S-\d+\s+accepted\b|\bagreed\s+(idea|plan)\s+by\b"),
+     r"\boverride\s+[a-z-]+(:S-\d+)?\s+by\b|\bslice\s+S-\d+\s+accepted\b|\bagreed\s+(idea|plan)\s+by\b"
+     r"|\bhandoff\s+(not-tested|risk|exercise|verified)\s+by\s+[^:\n]+:"
+     r"|\bcheck\s+S-\d+\s+by\s+[^:\n]+:\s+(passed|failed)\s+at\s+[0-9a-f]+\+?,"),
 ]
 _SEP = r"[\\/]"
 SECRET_PATH = re.compile(
@@ -81,7 +84,8 @@ _SAFE_ENV = re.compile(r"\.env\.(example|sample|template|dist)\b")
 # quoted commit messages are text, not commands (unless they embed a substitution)
 _MESSAGE = re.compile(r"(\s-[a-zA-Z]*m|\s--message)(\s+|=)('[^']*'|\"[^\"$`]*\")")
 # words an agent may not put into log.md: those entries belong to a human
-HUMAN_ONLY_LOG = re.compile(r"override|accepted|agreed (idea|plan)", flags=re.I)
+HUMAN_ONLY_LOG = re.compile(r"override|accepted|agreed (idea|plan)|handoff (not-tested|risk|exercise|verified) by [^:\n]+:"
+                            r"|check S-\d+ by [^:\n]+: (passed|failed) at [0-9a-f]+\+?,", flags=re.I)
 ROLE_RULES = (
     # (role name, predicate(path, ticket_file, settings) -> allowed, description). A role matches
     # when the name stands alone in the agent's name: `reviewer` and `acme:reviewer` are the
@@ -190,7 +194,8 @@ def _replacements(value):
     if isinstance(value, dict):
         for old, new in _OLD_NEW:
             if isinstance(value.get(old), str) and isinstance(value.get(new), str) and value[old]:
-                out.append((value[old], value[new]))
+                # log.md is read with its line ends normalised, so the edit's text is too
+                out.append((value[old].replace("\r\n", "\n"), value[new].replace("\r\n", "\n")))
         value = list(value.values())
     for inner in value if isinstance(value, list) else []:
         out += _replacements(inner)
@@ -218,6 +223,46 @@ def forged_entries(current, args):
             else:
                 return [entry]
     return []
+
+
+def dropped_entries(current, args):
+    """Exit-check and handoff entries of log.md that an edit would remove or change, by its
+    replacements or by writing the whole file without them. Taking out a failed check leaves
+    the pass before it showing, so these stay as the driver wrote them; an override or an
+    acceptance gains an agent nothing by going."""
+    kept = [e for e in tk.human_entries(current) if e.startswith(("check ", "handoff "))]
+    swapped, texts, paired = current, [], set()
+    for old, new in _replacements(args):
+        texts.append(current.replace(old, new))
+        swapped = swapped.replace(old, new)
+        paired |= {old, new}
+    texts = texts + [swapped] if texts else []
+    # the whole file, written anew: it starts with the state line and is not one side of a replacement
+    texts += [t for t in (t.replace("\r\n", "\n") for t in _strings(args))
+              if t not in paired and re.match(r"state:\s*\w+\s*\n", t)]
+    for text in texts:
+        after = tk.human_entries(text)
+        gone = [e for e in kept if kept.count(e) > after.count(e)]
+        if gone:
+            return gone
+    return []
+
+
+def comment_marks(current, args):
+    """Whether an edit to log.md adds or removes an HTML comment mark. What a comment holds is
+    not an entry, so a mark put around a failed check hides it, and one taken from between two
+    harmless halves joins them into an entry: an agent's edit leaves the marks as they are."""
+    marks = lambda text: (text.count("<!--"), text.count("-->"))
+    pairs = _replacements(args)
+    if any(marks(old) != marks(new) for old, new in pairs):
+        return True
+    paired = {text for pair in pairs for text in pair}
+    for text in _strings(args):
+        text = text.replace("\r\n", "\n")
+        # a text that is not one side of a replacement is lines to add, or the whole file
+        if text not in paired and marks(text) != (0, 0) and marks(text) != marks(current):
+            return True
+    return False
 
 
 def _relative(root, cwd, path):
@@ -329,15 +374,26 @@ def check_write(root, settings, rel, raw, role, approval=tk.plan_approval, waive
             current = ""
         if forged_entries(current, args or {}):
             deny("override", (
-                "this edit would leave log.md with an override, slice-accepted or agreed entry it does not "
-                "hold now. Those are written by a human (`./devgent override`, `./devgent slice accept`, "
-                "`./devgent agree`): stop and tell the driver"
+                "this edit would leave log.md with an override, slice-accepted, agreed, check or handoff entry it "
+                "does not hold now. Those are written by a human (`./devgent override`, `./devgent slice "
+                "accept`, `./devgent agree`, `./devgent handoff`): stop and tell the driver"
+            ))
+        if dropped_entries(current, args or {}):
+            deny("override", (
+                "this edit would remove or change an exit-check or handoff entry in log.md. The driver "
+                "wrote those (`./devgent slice accept`, `./devgent handoff`): leave them as they are"
+            ))
+        if comment_marks(current, args or {}):
+            deny("override", (
+                "this edit would add or remove an HTML comment mark (`<!--`, `-->`) in log.md, and what a "
+                "comment holds is not an entry. Append your line as plain text"
             ))
     if ticket_file == "log.md" and any(HUMAN_ONLY_LOG.search(text) for text in [raw or ""] + _strings(args or {})):
         deny("override", (
-            "override, slice-accepted and agreed entries are written by a human (`./devgent "
-            "override`, `./devgent slice accept`, `./devgent agree`). An agent edit to log.md may not "
-            "contain the words 'override', 'accepted', 'agreed idea' or 'agreed plan': append your own line without "
+            "override, slice-accepted, agreed, check and handoff entries are written by a human (`./devgent "
+            "override`, `./devgent slice accept`, `./devgent agree`, `./devgent handoff`). An agent edit to "
+            "log.md may not contain the words 'override', 'accepted', 'agreed idea', 'agreed plan', "
+            "'check S-nn by <name>: passed' or 'handoff <field> by <name>:': append your own line without "
             "quoting existing ones"
         ))
     if not kit_agent(role):

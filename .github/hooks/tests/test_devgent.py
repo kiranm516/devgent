@@ -89,6 +89,10 @@ def review(disposition="accepted", note=""):
     return REVIEW.format(disposition=disposition, note=note)
 
 
+# `slice accept` asks at a terminal whether to run the exit check; the tests answer for it
+flow._interactive = lambda: False
+
+
 class ConfigTest(unittest.TestCase):
     def test_parses_the_real_settings_file(self):
         settings = config.load_settings(REPO)
@@ -2354,6 +2358,240 @@ Validate in the service; the controller stays as it is.
         self.assertIn("| S-01 | validation | not started |  |", out)
         self.ticket(log=self.APPROVED_LOG)
         self.assertIn("Nothing is waiting for a human.", self.run_cli("view", "--md")[1])
+
+    def test_view_markdown_carries_the_testing_handoff(self):
+        self.ticket(log=self.APPROVED_LOG)
+        self.write("src/test/java/app/OldTest.java", "class OldTest { @Test void a() { assertEquals(1, 1); } }\n")
+        self.commit("an old test")
+        self.git("branch", "-f", "main", "HEAD")
+        out = self.run_cli("view", "--md")[1]
+        self.assertIn("| R-01 | SC-01 Missing customer id | Unit | `OrderServiceTest.rejectsMissingCustomer` | **not yet** |", out)
+        self.assertIn("- Changed: 0 production files, 0 test files, 0 other", out)
+        self.assertIn("- Not tested, and why: **not stated**\n", out)
+        # what QE needs first comes first; the table of ids is folded away at the end
+        self.assertLess(out.index("**From the developer**"), out.index("**What the code change did to the tests**"))
+        self.assertLess(out.index("**Test runs the developer saw**"), out.index("<details><summary><b>Tests the plan names"))
+        self.write(self.SRC, "class OrderService {}\n")
+        self.write("src/main/resources/db/migration/V2__customer.sql", "alter table orders add customer text;\n")
+        self.write("src/test/java/app/OrderServiceTest.java",
+                   "class OrderServiceTest {\n  @Test\n  @Disabled\n  void rejectsMissingCustomer() {\n"
+                   "    assertThat(1).isEqualTo(1);\n  }\n}\n")
+        # a file in another encoding, a name with a space, and a content line that looks like a header
+        with open(os.path.join(self.root, "src/test/java/app/LatinTest.java"), "wb") as fh:
+            fh.write(b"// caf\xe9\nclass LatinTest {}\n")
+        self.write("src/test/java/app/Two Words Test.java", "class X {\n++ b/src/test/java/app/Fake.java\n@Ignore\n}\n")
+        self.write("src/main/java/app/Off.java", "// @Disabled in production code is not a test switched off\n")
+        self.write("src/main/java/app/security/TokenFilter.java", "class TokenFilter {}\n")
+        self.write("src/test/java/app/security/TokenFilterTest.java", "class TokenFilterTest {}\n")
+        for key, value in (("diff.noprefix", "true"), ("color.ui", "always")):
+            self.git("config", key, value)
+        os.remove(os.path.join(self.root, "src/test/java/app/OldTest.java"))
+        self.commit("S-01")
+        flow.handoff(self.root, "not-tested", "two instances at once:\n no test")
+        out = self.run_cli("view", "--md")[1]
+        self.assertIn("`OrderServiceTest.rejectsMissingCustomer` | yes |", out)
+        self.assertIn("- Changed: 4 production files, 5 test files, 0 other", out)
+        self.assertIn("- Security configuration: `src/main/java/app/security/TokenFilter.java`\n", out)  # not its test
+        self.assertNotIn("Public api breaking change", out)
+        self.assertIn("- Database migrations: `src/main/resources/db/migration/V2__customer.sql`", out)
+        self.assertIn("- Test files deleted: `src/test/java/app/OldTest.java`", out)
+        self.assertIn("- Tests switched off (`@Disabled` or `@Ignore` added): `src/test/java/app/OrderServiceTest.java`, "
+                      "`src/test/java/app/Two Words Test.java`\n", out)
+        self.assertIn("- Not tested, and why: two instances at once: no test (Test Driver)", out)
+        self.assertIn("- Checked by hand: **not stated**", out)
+        self.assertIn("- S-01 validation: not run by the developer; the pull request's build is the only run", out)
+        self.assertIn("- S-02 storage: the plan names no command to run", out)
+        # at acceptance the driver hears of the slice's own files only
+        self.write("docs/agent-work/ABC-1/log.md", self.APPROVED_LOG + "- 2026-12-14 slice S-01 awaiting-review\n")
+        self.git("commit", "-q", "--allow-empty", "-m", "S-02\n\nSlice: S-02")
+        self.assertNotIn("note:", self.run_cli("slice", "accept", "S-01")[1])
+        self.write("docs/agent-work/ABC-1/log.md", self.APPROVED_LOG + "- 2026-12-14 slice S-02 awaiting-review\n")
+        os.remove(os.path.join(self.root, "src/test/java/app/LatinTest.java"))
+        self.git("add", "-A", "src")
+        self.git("commit", "-q", "-m", "S-02 again\n\nSlice: S-02")
+        self.assertNotIn("note:", self.run_cli("slice", "accept", "S-02")[1])  # the file was new on this branch
+
+    def test_handoff_is_the_drivers_to_state(self):
+        self.ticket(tier="T0")
+        with self.assertRaises(flow.FlowError):
+            flow.handoff(self.root, "coverage", "all of it")
+        with self.assertRaises(flow.FlowError):
+            flow.handoff(self.root, "risk", " ")
+        flow.handoff(self.root, "risk", "first")
+        self.assertEqual(self.run_cli("handoff", "RISK", "the", "retry", "path")[0], 0)
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        self.assertEqual(ticket.log().handoff, {"risk": ("Test Driver", "the retry path")})
+        listed = self.run_cli("handoff")[1]
+        self.assertIn("risk        Where it could break: the retry path (Test Driver)", listed)
+        self.assertIn("verified    Checked by hand: not stated", listed)
+        out = self.run_cli("view", "--md")[1]  # a T0 ticket carries it too
+        self.assertIn("- Where it could break: the retry path (Test Driver)", out)
+        self.assertEqual(self.run_cli("handoff", "not_tested", "nothing: a comment-only change")[0], 0)
+        self.assertIn("not-tested", ticket.log().handoff)
+        for command in ('./devgent handoff risk "none"', "python3 -m devgent handoff", 'bash -c "./devgent handoff risk none"',
+                        "env ./devgent handoff risk none", "if true; then ./devgent handoff risk none; fi",
+                        "echo '- 2026-12-14 handoff risk by Bob: none' >> docs/agent-work/ABC-1/log.md",
+                        "echo '- 2026-12-14 check S-01 by Bob: passed at abc1234, `x`: ok' >> docs/agent-work/ABC-1/log.md"):
+            self.assertIn("dangerous-action", self.pre("bash", {"command": command}), command)
+        log = "docs/agent-work/ABC-1/log.md"
+        args = {"path": log, "new_str": "- 2026-12-14 handoff verified by Sam: all of it"}
+        self.assertIn("written by a human", self.pre("edit", args))
+        # the words in ordinary text are not the entry
+        for command in ("grep -rn handoff README.md", "grep -n 'check S-01 by' " + log,
+                        "git commit -m \"ran `./gradlew test`; check S-01 by hand\""):
+            self.assertIsNone(self.pre("bash", {"command": command}), command)
+        for text in ("- 2026-12-14 note: the handoff is the driver's", "- 2026-12-14 handoff to the reviewer: S-01 done",
+                     "- 2026-12-14 note: spot check S-01 by curl returned 400"):
+            self.assertIsNone(self.pre("edit", dict(args, new_str=text)), text)
+        # an agent cannot take out what the driver stated, or a failed check that hides a pass
+        self.write(log, "state: IMPLEMENTING\n- 2026-12-14 handoff risk by Test Driver: the retry path\n"
+                        "- 2026-12-14 check S-01 by Test Driver: passed at abc1234, `./gradlew test`: BUILD SUCCESSFUL\n"
+                        "- 2026-12-14 check S-01 by Test Driver: failed at def5678, `./gradlew test`: BUILD FAILED\n")
+        for old, new in (("S-01 by Test Driver: failed at def5678, `./gradlew test`: BUILD FAILED", "S-01"),
+                         ("the retry path", "nothing"), ("- 2026-12-14 handoff risk by Test Driver: the retry path\n", "")):
+            self.assertIn("[devgent:override]", self.pre("edit", {"path": log, "old_str": old, "new_str": new}), old)
+        self.assertIsNone(self.pre("edit", {"path": log, "old_str": "state: IMPLEMENTING", "new_str": "state: BLOCKED"}))
+        # nor by writing the file anew without it, by commenting it out, or past a CRLF line end
+        self.assertIn("remove or change", self.pre("create", {"path": log, "content": "state: IMPLEMENTING\n- 2026-12-14 note\n"}))
+        for args in ({"insert_line": 3, "new_str": "<!--"}, {"insert_line": 4, "new_str": "-->"},
+                     {"old_str": "- 2026-12-14 check S-01 by Test Driver: failed", "new_str": "<!-- - 2026-12-14 check S-01 by Test Driver: failed"},
+                     {"old_str": "BUILD SUCCESSFUL\r\n- 2026-12-14 check", "new_str": "BUILD SUCCESSFUL\r\n- 2026-12-14 chk"}):
+            self.assertIn("[devgent:override]", self.pre("edit", dict(args, path=log)), args)
+        self.write(log, "state: IMPLEMENTING\n- 2026-12-14 handoff verified by Sam\n")
+        self.assertIn("[devgent:override]", self.pre("edit", {"path": log, "old_str": "by Sam\r\n", "new_str": "by Sam: all of it\r\n"}))
+        for text in ("- 2026-12-14 note: ran the exit check S-01 by hand: passed at 14:00", "- 2026-12-14 note: a plain line"):
+            self.assertIsNone(self.pre("edit", {"path": log, "insert_line": 2, "new_str": text}), text)
+
+    def test_handoff_asks_each_field_at_a_terminal_and_the_flow_points_to_it(self):
+        self.ticket(log="state: IN_REVIEW\n\n## Entries\n")
+        hint = "for QE: `./devgent handoff` asks what you did not test and how to try the change (4 of 4 not stated yet)"
+        self.assertIn(hint, self.run_cli("status")[1])
+        replies, asked = ["the retry path: no test", "", "POST /orders without customerId", ""], []
+        for name, value in (("_interactive", lambda: True), ("_ask", lambda prompt: asked.append(prompt) or replies.pop(0))):
+            self.addCleanup(setattr, flow, name, getattr(flow, name))
+            setattr(flow, name, value)
+        out = self.run_cli("handoff")[1]
+        self.assertIn("What did you not test, and why?", asked[0])
+        self.assertIn("still not stated: risk, verified", out)
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        self.assertEqual(sorted(ticket.log().handoff), ["exercise", "not-tested"])
+        replies += ["", "the cache", "", "ran it locally"]
+        out = self.run_cli("handoff")[1]
+        self.assertIn("  now: the retry path: no test\n> ", asked[4])  # Enter keeps it
+        self.assertEqual(ticket.log().handoff["not-tested"][1], "the retry path: no test")
+        self.assertIn("all four are stated", out)
+        self.assertNotIn("for QE:", self.run_cli("status")[1])
+
+    def test_scenario_samples_reach_qe_and_the_handoff_leads_once_the_code_is_built(self):
+        self.ticket(log=self.APPROVED_LOG)
+        sample = ("\n### SC-01\n```http\nPOST /orders\n\n{\"items\": []}\n```\n```http\nHTTP/1.1 400\n\n"
+                  "{\"detail\": \"customerId is required\"}\n```\n\n## Design\n")
+        text = plan().replace("\n## Design\n", sample)
+        self.write("docs/agent-work/ABC-1/plan.md", text)
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        self.assertEqual(tk.check_plan_structure(ticket.plan()), [])
+        out = self.run_cli("view", "--md")[1]
+        self.assertIn("<details><summary><b>Sample requests and responses</b>", out)
+        self.assertIn("**SC-01 Missing customer id**\n\n```http\nPOST /orders\n\n{\"items\": []}\n```", out)
+        self.assertIn("No sample in the plan for: SC-02", out)
+        self.assertLess(out.index("### Decisions"), out.index("### Testing handoff"))  # the plan is what is read now
+        self.write("docs/agent-work/ABC-1/log.md", "state: IN_REVIEW\n\n## Entries\n")
+        out = self.run_cli("view", "--md")[1]
+        self.assertLess(out.index("### Testing handoff"), out.index("### Decisions"))
+        self.write("docs/agent-work/ABC-1/plan.md", plan())
+        self.assertNotIn("Sample requests", self.run_cli("view", "--md")[1])
+
+    def test_manual_rows_and_the_plans_charters_are_left_for_qe(self):
+        self.ticket(log=self.APPROVED_LOG)
+        text = (plan().replace("| SC-02 | Integration | OrderFlowIT.storesOrder |",
+                               "| SC-02 | manual | Order shows in the billing export; needs the deployed billing service |")
+                + "\n## Left for QE\n- Explore order entry with 10k line items to discover timeouts\n")
+        model, page = self.lenses(text)
+        self.assertEqual([m[0] for m in model.manual_only()], ["R-02", "SC-02"])
+        self.assertEqual(tk.check_plan_structure(model.plan), [])
+        self.assertIn('<span class="pill">QE</span> Order shows in the billing export', page)
+        self.assertIn("Left for QE, with no automated test: R-02, SC-02.", page)
+        self.assertIn("0 of 1 test exists in the tree.", page)  # the Manual row is not looked up
+        out = self.run_cli("view", "--md")[1]
+        self.assertIn("| R-02 | SC-02 Valid order | manual | Order shows in the billing export; needs the deployed "
+                      "billing service | a person checks |", out)
+        self.assertIn("| a person checks |", out)
+        self.assertIn("**Left for QE** (the plan gives these no automated test)\n\n"
+                      "- Valid order (SC-02, R-02): Order shows in the billing export; needs the deployed billing service\n"
+                      "- Explore order entry with 10k line items to discover timeouts\n", out)
+        self.assertIn("- Explore order entry with 10k line items to discover timeouts", out)
+        self.write("docs/agent-work/ABC-1/plan.md", plan())
+        self.assertNotIn("**Left for QE**", self.run_cli("view", "--md")[1])
+
+    def accept_with(self, replies, check, **found):
+        """`slice accept S-01` at a terminal, with `replies` typed and the exit check ending as
+        `check` (exit code, last line). Returns what was asked and the commands run."""
+        asked, ran = [], []
+        stand_ins = (("_interactive", lambda: True), ("_ask", lambda prompt: asked.append(prompt) or replies.pop(0)),
+                     ("_run_check", lambda root, command: ran.append(command) or check))
+        for name, value in stand_ins:
+            self.addCleanup(setattr, flow, name, getattr(flow, name))
+            setattr(flow, name, value)
+        flow.slice_step(self.root, "accept", "S-01")
+        return asked, ran
+
+    def awaiting(self, exit_check="`./gradlew test` passes"):
+        for name, text in (("plan.md", plan().replace("`./gradlew test` passes", exit_check)), ("review.md", review()),
+                           ("log.md", self.APPROVED_LOG + "- 2026-12-14 slice S-01 awaiting-review\n")):
+            self.write("docs/agent-work/ABC-1/" + name, text)
+        return tk.Ticket(self.root, self.settings, "ABC-1")
+
+    def test_slice_accept_offers_the_exit_check_and_records_what_the_driver_saw(self):
+        ticket = self.awaiting()
+        asked, ran = self.accept_with(["y"], (0, "BUILD SUCCESSFUL in 4s"))
+        self.assertEqual(ran, ["./gradlew test"])
+        self.assertIn("Read it first:\n  ./gradlew test\n[y/N, Enter skips]", asked[0])
+        log = ticket.log()
+        self.assertEqual(log.slice_status["S-01"], "accepted")
+        self.assertEqual(log.checks["S-01"][:2] + log.checks["S-01"][3:],
+                         ("Test Driver", "passed", "./gradlew test", "BUILD SUCCESSFUL in 4s"))
+        out = self.run_cli("view", "--md")[1]
+        out = self.run_cli("view", "--md")[1]
+        self.assertIn('- S-01 validation: passed on commit `%s`: `./gradlew test`, "BUILD SUCCESSFUL in 4s" (Test Driver)'
+                      % log.checks["S-01"][2], out)
+        self.assertIn("- S-02 storage: the plan names no command to run", out)
+        # an agent cannot write the entry
+        args = {"path": "docs/agent-work/ABC-1/log.md",
+                "new_str": "- 2026-12-14 check S-02 by Sam: passed at abc1234, `./gradlew test`: BUILD SUCCESSFUL"}
+        self.assertIn("written by a human", self.pre("edit", args))
+
+    def test_a_failed_exit_check_is_recorded_and_the_driver_decides(self):
+        ticket = self.awaiting()
+        with self.assertRaises(flow.FlowError):
+            self.accept_with(["y", "n"], (1, "BUILD FAILED in 2s"))
+        self.assertEqual(ticket.log().slice_status["S-01"], "awaiting-review")
+        self.assertEqual(ticket.log().checks["S-01"][1], "failed")
+        self.write(self.SRC, "class OrderService { /* not committed */ }\n")
+        self.accept_with(["y", "y"], (1, "BUILD FAILED in 2s"))
+        self.assertTrue(ticket.log().checks["S-01"][2].endswith("+"))
+        self.assertIn(" plus uncommitted changes: `./gradlew test`", self.run_cli("view", "--md")[1])
+        self.assertEqual(ticket.log().slice_status["S-01"], "accepted")
+        self.assertIn("- S-01 validation: **failed** on commit", self.run_cli("view", "--md")[1])
+        self.assertIn("; accepted all the same", self.run_cli("view", "--md")[1])
+        # a fix round: the check from before it says nothing about the slice now
+        flow.slice_step(self.root, "start", "S-01", reopen="F-01")
+        self.assertEqual(ticket.log().checks, {})
+
+    def test_the_exit_check_is_skipped_on_a_no_and_never_offered_for_a_blocked_command(self):
+        ticket = self.awaiting()
+        asked, ran = self.accept_with([""], (0, "x"))
+        self.assertEqual((len(asked), ran, ticket.log().checks), (1, [], {}))
+        self.assertEqual(ticket.log().slice_status["S-01"], "accepted")
+        ticket = self.awaiting("`./gradlew publish` passes")
+        asked, ran = self.accept_with(["y"], (0, "x"))
+        self.assertEqual((asked, ran, ticket.log().checks), ([], [], {}))
+        self.assertEqual(ticket.log().slice_status["S-01"], "accepted")
+
+    def test_run_check_returns_the_exit_code_and_the_build_line(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(flow._run_check(self.root, "echo BUILD SUCCESSFUL in 1s; echo 3 tasks"),
+                             (0, "BUILD SUCCESSFUL in 1s"))
+            self.assertEqual(flow._run_check(self.root, "echo oops; exit 3"), (3, "oops"))
 
     def lenses(self, text):
         self.write("docs/agent-work/ABC-1/plan.md", text)

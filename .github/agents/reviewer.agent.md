@@ -24,7 +24,9 @@ Read `plan.md` and try to break it. Record at most five objections, ranked by co
 `## Plan objections` table as `O-01`..`O-05`. Leave Disposition and "Reason or owner" empty: the
 approver fills them. Look for:
 
-- a requirement with no scenario or no test
+- an endpoint scenario with no sample request and response under `### SC-nn`
+- a requirement with no scenario or no test; a `Manual` row for something an automated test
+  could cover, or one that does not say why no test can
 - scenario classes: a class (validation, authorization, unknown resource, downstream error or
   timeout, duplicate request) that has no row and can occur here, and a `- Not applicable:` line
   whose reason the code contradicts. CI checks only that each row names a class; whether a class
@@ -60,6 +62,8 @@ changes, not only the diff. Make these passes, in order:
    is reachable: name the endpoint, listener, job or flag that leads to it, or it is a finding.
 3. **Security**: use the `secure-api-review` skill. For T2 this pass is mandatory and complete.
 4. **Test quality**: tests assert the plan's scenarios; they would fail if the behaviour broke.
+   An endpoint scenario's test sends the plan's sample request and asserts its sample response;
+   a downstream scenario's test stubs the other service over HTTP, not the client class.
 5. **Compatibility**: API, schema, events and configuration stay compatible unless the plan says otherwise.
 6. **Documentation**: the README, OpenAPI description, changelog and configuration reference still
    describe what the code now does. A stale statement is a finding: cite the line and what a

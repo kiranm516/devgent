@@ -14,6 +14,7 @@ and one named test before any code is written.
 | Web slice | HTTP mapping, validation, status codes, error bodies | `@WebMvcTest` with MockMvc; mock the service |
 | Integration | Wiring, serialization; persistence and transactions if the service has a data store | `@SpringBootTest`; Testcontainers for the real database or broker the service uses |
 | Contract | Assumptions about another service | OpenAPI or schema validation; consumer and provider contract tests where they exist |
+| Manual | What no automated test in this repository can: behaviour across deployed services, production-like data or load | The Test cell says what a person checks and why no test can; QE gets the row. The exception, not a way around a test |
 
 ## Choosing a level
 
@@ -22,6 +23,33 @@ and one named test before any code is written.
 - A query, transaction boundary, migration or JSON mapping of a real type: integration.
 - Anything you believe about another service: contract. A mocked downstream call proves your code
   handles the response you imagined; it does not prove the real contract is compatible.
+
+## An endpoint's scenarios
+
+The plan gives each endpoint scenario a sample request and response under `### SC-nn`. They are
+the test's input and its assertion, and QE receives the same samples in the pull request, so a
+test that sends something else proves a different thing than QE was told.
+
+- At the web slice or integration level, send the sample request as written: method, path,
+  headers, body. A unit test of the rule behind it takes the sample's values as its input.
+- Assert the sample response: the status, the content type, and each field of the body the
+  scenario is about (`jsonPath`, or a JSON comparison that ignores generated ids and times).
+  The status alone is not the scenario.
+- Where the service calls another one, stub that service over HTTP with WireMock, at the
+  integration level, so the real client, its serialization, its timeout and its error handling
+  run. The stub answers what the plan says the other service answers: a 503, a slow response
+  (`withFixedDelay`) for the timeout scenario, a body with a field missing. Mocking the client
+  class skips all of that and does not count for a downstream scenario.
+- Verify the outbound call when the scenario depends on it (`verify(postRequestedFor(...))`):
+  the path, and the fields the other service needs.
+- Use what the repository already has: WireMock where it is a dependency, else its existing
+  stub server (OkHttp's `MockWebServer`). `MockRestServiceServer` is not one: it replaces the
+  client's request factory, so nothing goes over HTTP, a timeout never happens, and it does not
+  work with `WebClient` or Feign. Adding WireMock where there is none is a dependency change:
+  put it in the plan as a decision, do not add it in a slice.
+
+A stub proves the service handles the answer the plan wrote down. It does not prove the other
+service sends that answer: that is a contract test, or a row left for QE.
 
 ## What to read for one class
 

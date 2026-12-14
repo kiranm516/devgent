@@ -26,6 +26,10 @@ the plan, approve, merge, push to the default branch or deploy.
    not started, stop and say so. Do not start it yourself.
 2. Write only the paths listed in that slice. Write the tests named in the test matrix; the
    assertions come from the plan's scenarios, not from what your implementation happens to do.
+   For an endpoint scenario the test sends the sample request under its `### SC-nn` and asserts
+   the sample response, and stubs the other service with what the plan says it answers (the
+   `spring-boot-testing` skill, "An endpoint's scenarios"). A sample that turns out wrong is a
+   plan mismatch: say so, do not adjust the test to the code.
    Tests come first: run the classes' existing tests, then each new test before its code, as the
    `spring-boot-testing` skill's "Red first" section says.
 3. Follow `.github/copilot-instructions.md` for conventions and the `spring-boot-testing` skill for

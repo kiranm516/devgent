@@ -41,8 +41,25 @@ CI fails a row without one. A class that cannot occur here gets no row but one
 line under the table, so a reader can tell "ruled out" from "forgotten":
 - Not applicable: downstream, the change adds no outbound call
 Every R-nn must appear in a Covers cell. An expected result that depends on a decision names
-it (D-01). For endpoints add method, path, auth, and request/response examples in the
-service's real error format. -->
+it (D-01). For endpoints add method, path and auth above the table, and under it one sample per
+scenario, in the service's real error format. The scenario's test sends this request and
+asserts this response, and QE gets it in the pull request:
+
+### SC-01
+```http
+POST /orders
+Content-Type: application/json
+
+{"items": [{"sku": "A-1", "quantity": 2}]}
+```
+```http
+HTTP/1.1 400
+Content-Type: application/problem+json
+
+{"title": "Bad Request", "detail": "customerId is required"}
+```
+A downstream scenario adds what the other service answers, the response the test stubs:
+`Customer service answers: 503, empty body`. -->
 
 | ID | Scenario | Class | Covers | Expected result |
 | --- | --- | --- | --- | --- |
@@ -69,10 +86,19 @@ slice-to-file map from the tables: never draw those by hand. -->
 ## Test matrix
 
 <!-- Written before the code. Levels: Unit, Web slice, Integration, Contract.
-Every SC-nn needs a level and a named test. -->
+Every SC-nn needs a level and a named test. Where no automated test can cover a scenario, the
+level is Manual and the Test cell says what a person checks and why no test can: QE gets that
+row in the pull request. -->
 
 | Scenario | Level | Test |
 | --- | --- | --- |
+
+## Left for QE
+
+<!-- Optional; the pull request shows it to QE as written. What this change leaves to a person
+beyond the Manual rows: two to four charters in the form "Explore <area> with <data or
+condition> to discover <risk>", and what needs another service, production-like data or load.
+Delete the section when there is nothing. -->
 
 ## Slices
 

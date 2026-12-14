@@ -251,6 +251,15 @@ class Plan:
         return out
 
 
+# What the driver states for QE with `./devgent handoff`: (field, what the pull request calls it)
+HANDOFF = (
+    ("not-tested", "Not tested, and why"),
+    ("risk", "Where it could break"),
+    ("exercise", "How to exercise it"),
+    ("verified", "Checked by hand"),
+)
+
+
 class Log:
     # the commands write the time too (UTC); an entry written by hand may carry the date alone
     ENTRY = re.compile(r"^- (\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)? (\w[\w-]*) (.*)$")
@@ -264,6 +273,9 @@ class Log:
         self.reports = {}  # slice -> its latest one-line report
         self.agreed = None  # idea mode: who agreed to the idea plan, and which version
         self.plan_agreed = None  # `approval.plan: driver`: (who, digest of the plan.md agreed to), the latest
+        self.handoff = {}  # HANDOFF field -> (who stated it, the text), the latest
+        # slice -> (who ran its exit check at `slice accept`, passed or failed, commit, command, result line)
+        self.checks = {}
         for line in lines[1:]:
             m = self.ENTRY.match(line)
             if not m:
@@ -273,6 +285,8 @@ class Log:
                 sm = re.match(r"(S-\d+) (started|awaiting-review|accepted)\b", rest)
                 if sm:
                     self.slice_status[sm.group(1)] = sm.group(2)
+                    if sm.group(2) == "started":
+                        self.checks.pop(sm.group(1), None)  # a check from before this round proves nothing now
             elif kind == "override":
                 om = re.match(r"([a-z-]+(?::S-\d+)?) by ([^:]+): (\S.*)$", rest)
                 if om:
@@ -288,6 +302,14 @@ class Log:
                 pm = re.match(r"plan by (\S.*?) \[plan v.*? ([0-9a-f]{12})\]\s*$", rest)
                 if pm:
                     self.plan_agreed = (pm.group(1), pm.group(2))
+            elif kind == "check":
+                cm = re.match(r"(S-\d+) by ([^:]+): (passed|failed) at ([0-9a-f]+\+?), `([^`]+)`: (.*)$", rest)
+                if cm:
+                    self.checks[cm.group(1)] = (cm.group(2).strip(),) + cm.groups()[2:]
+            elif kind == "handoff":
+                hm = re.match(r"([a-z-]+) by ([^:]+): (\S.*)$", rest)
+                if hm and hm.group(1) in dict(HANDOFF):
+                    self.handoff[hm.group(1)] = (hm.group(2).strip(), hm.group(3).strip())
 
     def active_slices(self):
         return [s for s, st in self.slice_status.items() if st == "started"]
@@ -301,12 +323,15 @@ class Log:
 
 
 def human_entries(text):
-    """The entries of a log.md that only a person writes, as a list: overrides, accepted slices
-    and agreements. The hook compares it before and after an agent's edit."""
+    """The entries of a log.md that only a person writes, as a list: overrides, accepted slices,
+    agreements, exit checks the driver ran and what the driver states for QE. The hook compares it before and after an
+    agent's edit."""
     out = []
     for line in strip_comments(text or "").splitlines():
         m = Log.ENTRY.match(line.rstrip("\r"))
         if m and (m.group(2) in ("override", "agreed")
+                  or (m.group(2) == "handoff" and re.match(r"(%s) by [^:]+:" % "|".join(dict(HANDOFF)), m.group(3)))
+                  or (m.group(2) == "check" and re.match(r"S-\d+ by [^:]+: (passed|failed) at [0-9a-f]+\+?,", m.group(3)))
                   or (m.group(2) == "slice" and re.match(r"S-\d+ accepted\b", m.group(3)))):
             out.append("%s %s" % (m.group(2), " ".join(m.group(3).split())))
     return out
