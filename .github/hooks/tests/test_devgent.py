@@ -2636,6 +2636,38 @@ Validate in the service; the controller stays as it is.
         flow._offer_sanity(self.root, ticket)  # no terminal: nothing is asked
         self.assertEqual(len(asked), 5)
 
+    def test_samples_starts_the_architect_on_the_scenarios_without_one(self):
+        self.ticket(log=self.APPROVED_LOG)
+        self.assertIn("samples       0 of 2 scenarios have a sample request and response (`./devgent samples`",
+                      self.run_cli("status")[1])
+        launched = []
+
+        def architect(root, settings, role, task, show_only=False):
+            launched.append((role, task, show_only))
+            if not show_only:  # the architect writes one of the two
+                self.write("docs/agent-work/ABC-1/plan.md", plan().replace(
+                    "\n## Design\n", "\n### SC-01\n```http\nPOST /orders\n```\n```http\nHTTP/1.1 400\n```\n\n## Design\n"))
+            return 0
+        real, flow._launch = flow._launch, architect
+        self.addCleanup(setattr, flow, "_launch", real)
+        self.run_cli("samples", "--print")
+        role, task, show_only = launched[0]
+        self.assertEqual((role, show_only), ("architect", True))
+        self.assertIn("These scenarios have no sample: SC-01, SC-02.", task)
+        self.assertNotIn("The code is built already", task)
+        out = self.run_cli("samples")[1]
+        self.assertIn("1 of 2 scenarios have a sample now (without one: SC-02)", out)
+        self.assertIn("the plan changed, so `./devgent agree`", out)
+        self.assertIn("samples       1 of 2 scenarios", self.run_cli("status")[1])
+        # with slices built, the sample comes from the plan and not from what the code answers
+        self.write("docs/agent-work/ABC-1/log.md", self.APPROVED_LOG + "- 2026-12-14 slice S-01 accepted\n")
+        self.run_cli("samples", "--print")
+        self.assertIn("These scenarios have no sample: SC-02.", launched[-1][1])
+        self.assertIn("The code is built already: do not copy what it answers.", launched[-1][1])
+        self.assertIn("dangerous-action", self.pre("bash", {"command": "./devgent samples"}))
+        self.ticket(tier="T0")
+        self.assertIn("a T0 task note carries no samples", self.run_cli_error("samples"))
+
     def test_sanity_says_what_is_missing(self):
         self.ticket(log="state: IN_REVIEW\n\n## Entries\n")
         self.assertIn("plan.md has no sample to send", self.run_cli_error("sanity"))

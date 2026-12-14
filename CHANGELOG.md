@@ -14,6 +14,15 @@ If you add `.github/agent-additions/`, add `.github/agent-additions/**` to the p
 `workflow-gates` tier rule. Otherwise none required. A plan already in flight must name a class on every scenario row to pass `structure`:
 add a `Class` column to its scenario table (see "The ticket page" below).
 
+### The architect writes the missing samples
+
+- New command `./devgent samples`: starts the architect on the endpoint scenarios that have no
+  sample request and response and has it write them into `plan.md`; `--print` shows the task.
+  For a plan written before samples existed. Once slices are built, the architect is told to
+  take each response from what the scenario asks and not from what the code answers, and to
+  name the differences. The plan changes, so its approval comes again.
+- `./devgent status` says how many scenarios have a sample.
+
 ### A sanity run before the pull request
 
 Settings: to let the kit start the service, set the new `sanity.start` (see below). Without it

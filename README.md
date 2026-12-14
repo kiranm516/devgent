@@ -360,6 +360,7 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 | `./devgent state <STATE> [reason]` | Sets the state on line 1 of `log.md` and logs the change. `BLOCKED` and `ABANDONED` need a reason. |
 | `./devgent check` | Runs the CI gates locally, on what is committed |
 | `./devgent view [--open\|--md\|--business]` | Writes one HTML page for the ticket and prints its path; `--open` opens it. `--business` writes the page for people without GitHub access. `--md` prints a markdown summary for the pull request, with the [testing handoff](#the-testing-handoff) for QE. See [The ticket page](#the-ticket-page) |
+| `./devgent samples [--print]` | Starts the `architect` on the samples the plan lacks: one request and expected response per endpoint scenario, written into `plan.md`. For a plan written before samples existed, or one the architect left without them. The plan changes, so its approval comes again |
 | `./devgent sanity [SC-01 ...] [--var name=value] [--record]` | Sends each scenario's sample request from the plan to the service on this machine and compares the answer with the sample response. `sanity.start` in the settings starts and stops the service. `--record` (the driver) writes the result into `log.md`; `ready` offers that run. See [The testing handoff](#the-testing-handoff) |
 | `./devgent handoff [<field> "<text>"]` | The driver tells QE what the kit cannot know. Alone, at a terminal, it asks four questions: what was not tested, where it could break, how to exercise it, what was checked by hand. With a field (`not-tested`, `risk`, `exercise`, `verified`) it records that one. Shown first in the pull request's [testing handoff](#the-testing-handoff) |
 | `./devgent answer D-01 A [note]` | Writes the approver's answer on that decision's `- Answer:` line in `plan.md` |
@@ -375,7 +376,7 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 - Any change to `plan.md` cancels its approval, answers included: commit the answers first, then approve (`./devgent agree` and `./devgent approve` do it in that order). In [idea mode](#idea-mode) the plan may change freely until it is trued up; from its approval on, the same rule holds.
 - A T0 ticket carries only a short task note in `plan.md`. The driver approves it and normal PR review covers the diff.
 - Test code (`slice.test_paths`) sets no tier floor and does not count toward the slice cap, so adding tests to existing code is a T0 ticket whatever package it is in; deleting a test file (renaming or moving one counts) still takes the tier of its path ([use case 12](docs/examples.md#12-tests-for-existing-code-t0)).
-- Agents may run `status`, `check`, `tier`, `view`, `share`, `context`, `sanity` (without `--record`) and `slice review`. Starting a slice is the driver's step. The hook blocks agents from `go`, `next`, `submit`, `approve`, `agree`, `ready`, `override`, `answer`, `dispose`, `handoff`, `sanity --record`, `slice accept`, `slice start --reopen`, `update`, `install`, `models`, `additions` and `preset <name>`, and from `add`: the driver hands references over.
+- Agents may run `status`, `check`, `tier`, `view`, `share`, `context`, `sanity` (without `--record`) and `slice review`. Starting a slice is the driver's step. The hook blocks agents from `go`, `next`, `submit`, `approve`, `agree`, `ready`, `samples`, `override`, `answer`, `dispose`, `handoff`, `sanity --record`, `slice accept`, `slice start --reopen`, `update`, `install`, `models`, `additions` and `preset <name>`, and from `add`: the driver hands references over.
 - A decision is a `### D-01: question` block in `plan.md` with lettered options, a recommendation and its rationale. CI needs at least two options, a recommendation and the answer.
 
 ### Who approves the plan
@@ -482,6 +483,15 @@ its source:
 | driver | before the pull request | Answers `y` when `./devgent ready` offers the sanity run, and reads the table |
 | driver | before the pull request | Runs `./devgent handoff` and answers four questions |
 | QE | reading the pull request | Starts from "From the developer" and "Left for QE" |
+
+**Who writes the samples.** The architect, with the plan: the scenarios are its table, and each
+endpoint scenario gets a sample request and response under it. `./devgent status` says how
+many scenarios have one. Where some are missing (a plan from before samples, or an architect
+that left them out), `./devgent samples` starts the architect on exactly those. With slices
+already built it is told to take each response from what the scenario asks, not from what the
+code answers, and to tell you where the two differ: a sample copied from the code can only
+pass. You read what it wrote, supply the values it could not know (`{{token}}`), and agree to
+the changed plan.
 
 **The sanity run.** `./devgent sanity` takes each scenario's sample from the plan, sends the
 request to the service running on this machine and compares the answer with the sample

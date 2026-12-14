@@ -64,7 +64,7 @@ DANGEROUS = [
     # an option may stand between `slice` and its action: `slice -t ABC-1 accept S-01`
     ("accepting a slice", _DEVGENT + r"slice\b%s\baccept\b" % _SEG),
     ("sending the ticket to GitHub or approving it, which a person confirms",
-     _DEVGENT + r"(go|next|submit|approve|agree|ready)\b"),
+     _DEVGENT + r"(go|next|submit|approve|agree|ready|samples)\b"),
     # these two only where devgent is the command, so `git -C ../devgent add` and a grep for the
     # words pass; `add` alone lists and is allowed
     ("handing the agents a reference, which the driver does", _DEVGENT_CMD + r"add\s+[^\s;&|)]"),
