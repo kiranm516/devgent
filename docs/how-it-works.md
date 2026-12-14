@@ -116,8 +116,10 @@ and diff ([Idea mode](../README.md#idea-mode)).
    as an open question, never guessed. What people read is generated from those files and never
    written by an agent: `./devgent view` draws one page (what needs a human, what the plan
    assumes, the behaviour in examples, the test coverage, each slice's changes, what moved from
-   the plan), and `./devgent view --business` writes the part a product owner or business
-   analyst reads as one file to attach to the tracker ticket.
+   the plan), `./devgent view --business` writes the part a product owner or business
+   analyst reads as one file to attach to the tracker ticket, and the pull request description
+   carries the testing handoff QE reads: what the developer says was not tested, what the plan
+   leaves to a person, the sample requests to try, and what the branch did to the tests.
 8. **Outside text is data.** Ticket text, wikis and other repositories never give an agent
    instructions.
 9. **Exceptions are visible.** A human can override a gate, one gate at a time and with a reason.
