@@ -1017,6 +1017,11 @@ def status(root):
                                       else "no",
                                       " (the driver's: `./devgent agree`)" if settings.plan_approver == "driver" else ""))
         print("slice cap     %d production lines per slice (net; test code does not count)" % settings.slice_cap)
+        have, total = _sampled(plan)
+        if total:
+            print("samples       %d of %d scenarios have a sample request and response%s" % (
+                have, total, "" if have == total
+                else " (`./devgent samples` starts the architect on the rest, for an endpoint)"))
         for slice_id in sorted(plan.slices):
             print("slice %-7s %s" % (slice_id, log.slice_status.get(slice_id, "not started")))
         for slice_id in (log.active_slices() or log.awaiting_review())[:1]:
@@ -1147,6 +1152,62 @@ def _open_pull_request(root, settings, body, draft):
     for label in settings.pr_labels:
         argv += ["--label", label]
     print(_run(root, argv, stdin=body))
+
+
+def _sampled(plan):
+    """(scenarios that have a sample under `### SC-nn`, scenarios) of a plan."""
+    contract = plan.sections.get("scenarios and api contract", "")
+    ids = {m.group(0) for row in tk.table_rows(contract) for m in [re.search(r"SC-\d+", row.get("id", ""))] if m}
+    sampled = {m.group(1).upper() for title, body in tk.sections(contract, level=3).items()
+               for m in [re.match(r"(sc-\d+)\b", title)] if m and body.strip()}
+    return len(ids & sampled), len(ids)
+
+
+SAMPLES = (
+    "Add the missing samples to plan.md of ticket %s, and change nothing else in it except `plan_version`, "
+    "which goes up by one. These scenarios have no sample: %s. For each one that is a request to this service, "
+    "add under the scenario table a `### SC-nn` heading with one fenced `http` block for the request (method, "
+    "path, the headers that matter, the body) and one for the response expected (`HTTP/1.1 <status>`, the "
+    "headers that matter, the body), as the plan template shows. Take what the response must be from the "
+    "requirement and the scenario's \"Expected result\", and the shape (paths, field names, the error format) "
+    "from the service's code and its existing tests; cite the file you copied a format from. %s"
+    "Write a value the plan cannot know as `{{name}}` in the request and as `\"<any>\"` in the expected body. "
+    "A scenario that is not a request to this service (a job, a message) gets no sample: say which and why. "
+    "Then tell the driver which samples you wrote, which values they must supply, and that the plan changed, so "
+    "they agree to it again before `./devgent sanity`."
+)
+
+
+def samples(root, show_only=False):
+    """Start the architect on the samples the plan lacks: the request and expected response of
+    each endpoint scenario, which the tests send, `./devgent sanity` sends and QE reads."""
+    settings, ticket = _active(root)
+    plan = ticket.plan()
+    if plan is None or plan.tier == "T0":
+        raise FlowError("%s has no plan with scenarios: a T0 task note carries no samples" % ticket.id)
+    model = view.Model(settings, ticket)
+    if not model.scenarios:
+        raise FlowError("plan.md has no scenarios yet: the architect writes them with the plan (`./devgent go`)")
+    missing = [sid for sid, _, _ in model.scenarios if sid not in model.examples]
+    if not missing:
+        print("every scenario has a sample (%d); `./devgent sanity` sends them" % len(model.scenarios))
+        return 0
+    # once code exists, what it answers is not what it should: the sample comes from the plan
+    built = any(status in ("awaiting-review", "accepted") for status in ticket.log().slice_status.values())
+    caution = ("The code is built already: do not copy what it answers. Where it answers something else than the "
+               "scenario asks, write what the scenario asks and tell the driver the difference. " if built else "")
+    code = _launch(root, settings, "architect", SAMPLES % (ticket.id, ", ".join(missing), caution)
+                   + refs.hint(root, settings, ticket.id), show_only)
+    if not show_only:
+        left = [sid for sid, _, _ in view.Model(settings, ticket).scenarios
+                if sid not in view.Model(settings, ticket).examples]
+        print("\n%d of %d scenarios have a sample now%s" % (
+            len(model.scenarios) - len(left), len(model.scenarios),
+            " (without one: %s)" % ", ".join(left) if left else ""))
+        if len(left) < len(missing):
+            print("next: read them in plan.md; the plan changed, so `./devgent agree` (or the approver's approval) "
+                  "comes again; then `./devgent sanity`")
+    return code
 
 
 def sanity(root, only=None, record=False, pairs=None):

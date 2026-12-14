@@ -44,6 +44,8 @@ Every day
   check                          run the pull request gates locally, on what is committed
   view [--open|--md|--business]  the ticket page: needs you, assumptions, behaviour, coverage, slices, drift
                                  (--md: a summary for the pull request, `gh pr edit --body-file -`)
+  samples [--print]              start the architect on the samples the plan lacks: one request and
+                                 expected response per endpoint scenario, written into plan.md
   sanity [SC-01 ...]             send each scenario's sample request from the plan to the service on
                                  this machine and compare the answer with the sample response;
                                  `sanity.start` in the settings starts and stops the service.
@@ -124,6 +126,8 @@ COMMANDS = (
         ("submit", "commit the ticket folder, run the gates, push and open the pull request", ["submit"]),
         ("slice", "move a slice forward: start, review (the implementer), accept (after you read it)",
          ["slice accept S-01", 'slice review S-01 -m "<report>"', 'slice start S-01 --reopen "F-01"']),
+        ("samples", "start the architect on the sample requests and responses the plan lacks",
+         ["samples", "samples --print    # show the architect's task, run nothing"]),
         ("sanity", "send the plan's sample requests to the service on this machine and compare the answers",
          ["sanity", "sanity SC-01 SC-03", "sanity --var token=$TOKEN", "sanity --record"]),
         ("handoff", "tell QE what was not tested, where it could break and how to try the change (asks, at a terminal)",
@@ -173,7 +177,7 @@ COMMANDS = (
 )
 # commands that act on one ticket and so take `-t <ticket-id>`
 TICKET_COMMANDS = ("status", "go", "next", "submit", "approve", "agree", "ready", "slice", "state", "override", "stats", "view",
-                   "check", "tier", "share", "answer", "dispose", "handoff", "sanity")
+                   "check", "tier", "share", "answer", "dispose", "handoff", "sanity", "samples")
 
 
 def _parser():
@@ -238,6 +242,8 @@ def _parser():
     p = sub.add_parser("answer")
     p.add_argument("decision")
     p.add_argument("answer", nargs="+")
+    p = sub.add_parser("samples")
+    p.add_argument("--print", action="store_true", dest="show", help="show the architect's task and run nothing")
     p = sub.add_parser("sanity")
     p.add_argument("scenarios", nargs="*", metavar="SC-nn", help="only these scenarios (default: every one with a sample)")
     p.add_argument("--var", action="append", metavar="NAME=VALUE",
@@ -640,6 +646,8 @@ def main(argv=None):
         flow.slice_step(root, args.action, args.slice, message=args.message, reopen=args.reopen)
     elif args.cmd == "state":
         flow.set_state(root, args.state, " ".join(args.reason))
+    elif args.cmd == "samples":
+        return flow.samples(root, args.show)
     elif args.cmd == "sanity":
         return flow.sanity(root, args.scenarios, args.record, args.var)
     elif args.cmd == "handoff":
