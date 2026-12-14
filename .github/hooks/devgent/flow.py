@@ -986,6 +986,8 @@ def status(root):
                 print("  %-14s %-14s %s" % (ticket_id, state or "unknown", path))
         print("\nnext: `./devgent start <ticket-id> --tier T0|T1|T2` creates the ticket's worktree "
               "(`./devgent tier` shows the floor for work already on the branch)")
+        print("work nobody will commit (a question, an analysis, a report, a throwaway experiment) "
+              "needs no ticket: carry on without one")
         return 1
     plan, log = ticket.plan(), ticket.log()
     print("ticket        %s" % ticket.id)

@@ -44,6 +44,14 @@ Settings: to let the kit start the service, set the new `sanity.start` (see belo
   or not tried.
 - No gate reads it.
 
+### Work outside the flow starts directly
+
+- `AGENTS.md`: the section "Before doing anything" is now "Before ticket work" and opens by
+  saying who it binds: the kit's agents and any change meant for a pull request. A session
+  answering a question or writing a report no longer runs `./devgent status` first.
+- `./devgent status` on a branch with no ticket adds one line: work nobody will commit needs
+  no ticket.
+
 ### A testing handoff for QE
 
 - The pull request description (`./devgent view --md`, which `submit` and `ready` write) now

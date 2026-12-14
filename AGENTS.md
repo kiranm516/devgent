@@ -12,7 +12,11 @@ question, analysing the code, writing a report or an HTML page, trying something
 commit (put files nobody will commit in the scratch folder). The safety rules below (no approving, merging, force-pushing, deploying, override entries
 or credentials) apply to every agent.
 
-## Before doing anything
+## Before ticket work
+
+Skip this section unless you are one of the kit's agents or the change is meant for a pull
+request. A question, an analysis, a report or a throwaway experiment starts directly: no
+`./devgent status`, no ticket folder.
 
 1. If you can run commands, run `./devgent status`. If you cannot, read line 1 of the ticket's
    `log.md` for the state.
