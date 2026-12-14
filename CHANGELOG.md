@@ -52,6 +52,13 @@ add a `Class` column to its scenario table (see "The ticket page" below).
   agent wrote it.
 - No gate reads any of this, and `structure` is unchanged: it accepted a `Manual` row before.
 
+### Fixes
+
+- On Windows, `./devgent go`, `status` and `check` crashed with `UnicodeDecodeError` and
+  `'NoneType' object has no attribute 'strip'` when a diff held a character outside the
+  console's code page. The kit now reads the output of `git` and `gh` as UTF-8 everywhere, and
+  a byte that is not UTF-8 no longer stops it.
+
 ### Knowing what comes next in `./devgent go`
 
 - The task `go` hands the architect or the reviewer for an incomplete plan now names what

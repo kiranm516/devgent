@@ -22,7 +22,7 @@ class GitError(Exception):
 def git(root, *args, check=True):
     proc = subprocess.run(
         ["git", "-C", root, "-c", "core.quotePath=false"] + list(args),
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
     )
     if check and proc.returncode != 0:
         raise GitError("git %s: %s" % (" ".join(args), proc.stderr.strip()))
@@ -472,7 +472,7 @@ def _gh(root, *args):
     try:
         proc = subprocess.run(
             ["gh"] + list(args), cwd=root, timeout=8,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return None, "gh unavailable (%s)" % type(exc).__name__

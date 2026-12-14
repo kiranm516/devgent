@@ -574,7 +574,7 @@ def fetch_kit(source, ref=None):
         command += ["--branch", ref]
     if os.path.isdir(source):
         source = "file://" + os.path.abspath(source)  # a plain path ignores --depth
-    proc = subprocess.run(command + [source, tmp], stderr=subprocess.PIPE, universal_newlines=True)
+    proc = subprocess.run(command + [source, tmp], stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
     if proc.returncode != 0:
         shutil.rmtree(tmp, ignore_errors=True)
         raise InstallError("cannot fetch the kit from %s%s: %s"

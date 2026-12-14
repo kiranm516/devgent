@@ -28,7 +28,7 @@ class Doctor:
     def _run(self, argv, stdin=None, timeout=15):
         try:
             proc = subprocess.run(argv, cwd=self.root, input=stdin, timeout=timeout,
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
             return proc.returncode, proc.stdout, proc.stderr
         except (OSError, subprocess.TimeoutExpired) as exc:
             return -1, "", str(exc)
