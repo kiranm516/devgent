@@ -639,8 +639,7 @@ def _to_discuss(settings, ticket, plan):
 
 def _how(turn):
     """How the driver starts the agent whose turn it is: `go`, or the same task typed by hand."""
-    return "`./devgent go` starts it, or in a new session: \"Use the %s agent. %s\"" % (
-        turn[0], turn[1].split(" `./devgent status` says")[0])
+    return "`./devgent go` starts it, or in a new session: \"Use the %s agent. %s\"" % turn
 
 
 def next_action(root, settings, ticket, plan, log, approval):
@@ -716,9 +715,10 @@ def next_action(root, settings, ticket, plan, log, approval):
                     "to build instead: ask the architect for another slice. The %s's turn. First: %s. %s"
                     % (len(authors), turn[0], authors[0], _how(turn)))
             return ("agent",) + turn, (
-                "the plan is not ready for approval (%d issues; `./devgent check` lists them once the ticket "
-                "folder is committed): the %s's turn. First: %s. %s"
-                % (len(authors), turn[0], authors[0], _how(turn)))
+                "the plan is not ready for approval (%d issues; `./devgent check` lists them%s): the %s's turn. "
+                "First: %s. %s"
+                % (len(authors), " once the ticket folder is committed" if ticket.committed else "",
+                   turn[0], authors[0], _how(turn)))
         if settings.plan_approver == "driver":
             return ("agree",), ("the plan is complete: read plan.md (`./devgent view --open` draws it as a page), "
                                 "then `./devgent agree` asks you for each open decision and objection and records "

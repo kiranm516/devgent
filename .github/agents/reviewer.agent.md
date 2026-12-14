@@ -41,6 +41,10 @@ mode 2: it is guidance for the first fill, and every later session pays to read 
 If you have no objection, write "No objections." under the table. Five weak objections are worse
 than two real ones.
 
+End the session by telling the driver what comes next, in these words or close to them: "Leave
+this session (`/exit`). `./devgent go` then goes through the objections and the open decisions
+with you, and asks for the approval."
+
 An idea ticket (`mode: idea` in the plan's front matter) reaches you after its slices are built:
 the plan was trued up to describe the code. Challenge it against the code as well as the ticket:
 behaviour in the diff that no requirement states, a requirement the code does not meet, a test

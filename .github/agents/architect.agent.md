@@ -170,7 +170,9 @@ Plan what this service can finish now, behind a feature flag that stays off:
 - A plan is ready for approval when every requirement maps to a scenario, a test and a slice, no
   blocking question is open (or the approver accepted the risk in writing), every objection has a
   disposition, and the change map is present. You have no shell: when `./devgent go` starts you,
-  your task names what `./devgent status` says is still missing. Work from that list. If the
+  your task names what `./devgent status` says is still missing. Work from that list, and do
+  not ask the driver to run or paste `./devgent status` afterwards: `./devgent go` checks the
+  plan again when this session ends and starts you again if something is left. Only if the
   task names nothing and the plan looks complete to you, say so and ask the driver to paste
   what `./devgent status` prints.
 - End every session by telling the driver what comes next, in these words or close to them:
