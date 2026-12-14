@@ -405,7 +405,7 @@ def _origin(kit):
 CODEOWNERS_PLACES = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
 
 
-def _owned(rel):
+def owned(rel):
     """True if `rel` is a safe, kit-owned path: the only kind install may delete."""
     if os.path.isabs(rel) or ".." in rel.split("/"):
         return False
@@ -470,7 +470,7 @@ def install(target, kit=None, force=False):
             shutil.rmtree(dest)
     for rel in (previous or {}).get("files", {}):  # files the kit no longer ships
         full = os.path.join(target, rel)
-        if _owned(rel) and rel != "AGENTS.md" and os.path.isfile(full):
+        if owned(rel) and rel != "AGENTS.md" and os.path.isfile(full):
             os.remove(full)
 
     files = {}
@@ -587,7 +587,7 @@ def modified_shared_files(root):
     manifest = read_manifest(root) or {}
     out = []
     for rel, digest in sorted(manifest.get("files", {}).items()):
-        if not _owned(rel):
+        if not owned(rel):
             continue
         full = os.path.join(root, rel)
         if not os.path.isfile(full):

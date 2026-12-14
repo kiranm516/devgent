@@ -741,6 +741,17 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(rows["tier-floor"][0], ci.FAIL)
         self.assertIn("needs at least T2", rows["tier-floor"][1][0])
 
+    def test_tier_floor_says_when_the_kit_itself_is_in_the_diff(self):
+        self.ticket(tier="T1")
+        self.write("src/main/resources/db/migration/V2__x.sql", "alter table x;\n")
+        self.commit("a migration")
+        told = " ".join(self.result()[0]["tier-floor"][1])
+        self.assertIn("needs at least T2", told)
+        self.assertNotIn("the kit's own files", told)
+        self.write(".github/hooks/devgent/flow.py", self.read(".github/hooks/devgent/flow.py") + "# updated\n")
+        self.commit("a kit update on the ticket branch")
+        self.assertIn("the kit's own files are in this diff", " ".join(self.result()[0]["tier-floor"][1]))
+
     def test_ci_counts_deleted_and_non_ascii_files(self):
         self.git("checkout", "-q", "main")
         self.write("src/main/java/app/security/AuthFilter.java", "class AuthFilter {}\n")

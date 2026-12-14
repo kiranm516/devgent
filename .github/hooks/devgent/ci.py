@@ -3,7 +3,7 @@ import os
 import re
 import subprocess
 
-from . import config, ticket as tk
+from . import config, install, ticket as tk
 
 PASS, FAIL, OVERRIDDEN, SKIP = "pass", "FAIL", "overridden", "skipped"
 
@@ -233,6 +233,10 @@ def run(root, base, head="HEAD", breaking_api_change=False, ready=False, local=F
     errors = []
     if not config.tier_at_least(plan.tier, floor):
         errors = ["the diff needs at least %s but the ticket declares %s; re-triage it" % (floor, plan.tier)] + reasons
+        if any(install.owned(path) for path, *_ in changes):
+            errors.append("the kit's own files are in this diff, as after a `./devgent update` committed on this "
+                          "branch: update the kit on %s and merge that in, and they stop counting as this "
+                          "ticket's change" % base)
     declared = ticket.highest_declared_tier(ticket.plan_history(base, head))
     if declared and declared > plan.tier:
         errors.append("plan.md declared %s earlier on this branch and now says %s; only a human may lower a tier"

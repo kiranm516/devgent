@@ -79,6 +79,9 @@ Settings: to let the kit start the service, set the new `sanity.start` (see belo
   `'NoneType' object has no attribute 'strip'` when a diff held a character outside the
   console's code page. The kit now reads the output of `git` and `gh` as UTF-8 everywhere, and
   a byte that is not UTF-8 no longer stops it.
+- When the kit's own files are in a ticket's diff, as after a `./devgent update` committed on
+  the ticket branch, `tier-floor` now says so and says how to clear it: update the kit on the
+  base branch and merge that in.
 
 ### Knowing what comes next in `./devgent go`
 
