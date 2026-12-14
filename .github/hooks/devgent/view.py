@@ -11,6 +11,7 @@ import datetime
 import html
 import os
 import re
+import subprocess
 import webbrowser
 
 from . import ci, config, ticket as tk
@@ -38,6 +39,8 @@ def _clean(cell):
 
 CLASSES = tk.SCENARIO_CLASSES
 LEVELS = ("Unit", "Web slice", "Integration", "Contract")
+# the level of a scenario no automated test can cover: its Test cell says what QE checks and why
+MANUAL = "Manual"
 
 
 def _class(text):
@@ -46,7 +49,7 @@ def _class(text):
 
 
 def _level(text):
-    for name in LEVELS:
+    for name in LEVELS + (MANUAL,):
         if name.lower().replace(" ", "") == text.lower().replace(" ", "").replace("-", ""):
             return name
     return text or "Other"
@@ -128,7 +131,15 @@ class Model:
         self.contract = "\n".join(
             line for line in contract.splitlines()
             if not line.strip().startswith("|") and not re.match(not_applicable, line, flags=re.I)).strip()
+        # a scenario's sample request and response, under `### SC-01` in the same section
+        self.examples = {}
+        for title, body in tk.sections(contract, level=3).items():
+            m = re.match(r"(sc-\d+)\b", title)
+            body = "\n".join(line for line in body.splitlines() if not re.match(not_applicable, line, flags=re.I)).strip()
+            if m and body:
+                self.examples[m.group(1).upper()] = body
         self.problem = sec.get("problem and outcome", "")
+        self.left_for_qe = sec.get("left for qe", "").strip()
         self.unanswered = {d["id"] for d in self.plan.decisions if tk._blank(d.get("answer", ""))}
         self.settings, self._files, self._history = settings, None, None
         self.triage = _triage(sec.get("triage", ""))
@@ -170,6 +181,22 @@ class Model:
         direct = [s[0] for s in self.slices if sid in s[2]]
         covers = dict((s[0], s[2]) for s in self.scenarios).get(sid, set())
         return direct or [s[0] for s in self.slices if covers & s[2]]
+
+    def manual_only(self):
+        """The requirements and scenarios that no automated test covers because the plan leaves
+        them to a person: [(id, text, [what the Manual rows say])]. A requirement counts when
+        every test of its scenarios is Manual."""
+        tests = lambda sids: [(_level(level), name) for ids, level, name in self.tests if ids & sids]
+        out = []
+        for rid, text in self.reqs:
+            found = tests({s[0] for s in self.scenarios if rid in s[2]})
+            if found and all(level == MANUAL for level, _ in found):
+                out.append((rid, text, sorted({name for _, name in found})))
+        for sid, text, _ in self.scenarios:
+            found = tests({sid})
+            if found and all(level == MANUAL for level, _ in found):
+                out.append((sid, text, sorted({name for _, name in found})))
+        return out
 
     def test_exists(self, name):
         """Whether a test named in the matrix (`OrderServiceTest.rejectsMissing`) is in the tree:
@@ -418,10 +445,10 @@ def _coverage_html(model):
         level = _level(level)
         if level not in levels:
             levels.append(level)
-        found = model.test_exists(name)
+        found = None if level == MANUAL else model.test_exists(name)  # None: a person checks it
         for sid in ids:
             cells.setdefault((sid, level), []).append((name, found))
-    rows, gaps, counts, tests = [], 0, dict.fromkeys(levels, 0), {}
+    rows, gaps, counts, tests, manual = [], 0, dict.fromkeys(levels, 0), {}, set()
     for sid, text, covers in model.scenarios:
         owners, kind = model.slices_for(sid), model.sc_class.get(sid)
         tags = "".join(
@@ -440,9 +467,17 @@ def _coverage_html(model):
         for level in levels:
             found = cells.get((sid, level), [])
             for name, exists in found:
+                if exists is None:
+                    manual.add(name)
+                    continue
                 if name not in tests:
                     counts[level] += 1
                 tests[name] = exists
+            if level == MANUAL:
+                counts[level] = len(manual)
+                tds.append('<td class="lvl">%s</td>' % "".join(
+                    '<span class="test"><span class="pill">QE</span> %s</span>' % md(name) for name, _ in found))
+                continue
             tds.append('<td class="lvl">%s</td>' % "".join(
                 '<span class="test"><i class="dot%s" title="%s"></i>%s</span>' % (
                     " exists" if exists else "", "exists in the tree" if exists else "named in the plan, not in the tree yet",
@@ -456,11 +491,15 @@ def _coverage_html(model):
     if tests:
         notes.append("%d of %d test%s in the tree." % (
             sum(tests.values()), len(tests), " exists" if len(tests) == 1 else "s exist"))
+    left = [ident for ident, _, _ in model.manual_only()]
+    if left:
+        notes.append("Left for QE, with no automated test: %s." % ", ".join(left))
     return (
         '<p class="sum">%s</p><div class="wide"><table class="cover"><tr><th>Scenario</th>%s</tr>%s'
         '<tr class="foot"><td>Tests per level</td>%s</tr></table></div>'
         '<p class="legend"><span><i class="dot"></i> named in the plan, not in the tree yet</span>'
         '<span><i class="dot exists"></i> the test exists in the tree</span>'
+        '<span><span class="pill">QE</span> Manual: a person checks it</span>'
         '<span class="bad">dashed red: a scenario with no test</span>'
         '<span>S-nn: the slice that delivers it</span></p>' % (
             " ".join(notes), "".join("<th>%s</th>" % html.escape(level) for level in levels), "".join(rows),
@@ -800,9 +839,135 @@ def render_business(settings, ticket):
     return _page("%s for product and business" % ticket.id, body)
 
 
+_SWITCHED_OFF = re.compile(r"@(Disabled|Ignore)\b")
+
+
+def diff_facts(root, settings):
+    """What the branch's diff says, read from file names and added lines and nothing more: the
+    changed files by kind and by tier rule, the test files deleted, and the test files where a
+    line switching a test off was added. None where there is no base to compare with or the
+    diff cannot be read; whatever calls this goes on without it."""
+    base = tk.default_base(root)
+    if not base:
+        return None
+    try:
+        changes = [c for c in ci._changes(root, base, "HEAD") if not settings.ticket_of(c[0])]
+        tests = [path for path, _, _ in changes if settings.is_test(path)]
+        # the test files' own encoding is theirs: read the patch as bytes and never fail on it
+        patch = subprocess.run(
+            # whatever the user's git is set to show, and only the files where such a line changed
+            ["git", "-C", root, "-c", "core.quotePath=false", "diff", "-U0", "--no-renames", "--no-color",
+             "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-G", "@(Disabled|Ignore)",
+             "%s...HEAD" % base, "--", "."],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode("utf-8", "replace") if tests else ""
+    except (tk.GitError, OSError, ValueError):
+        return None
+    facts = {"base": base, "production": 0, "test": len(tests), "other": 0, "rules": {}, "off": [],
+             "deleted": sorted(path for path, _, gone in changes if gone and settings.is_test(path))}
+    for path, is_new, gone in changes:
+        if not settings.is_test(path):
+            facts["production" if settings.is_production(path) else "other"] += 1
+        elif not gone:
+            continue  # as the tier floor has it: changing a test sets no rule off, deleting one does
+        for rule in settings.tier_rules:
+            # a rule for new files or for a condition CI is told about says nothing about this file
+            if (rule.get("new_files_only") and not is_new) or rule.get("when"):
+                continue
+            if config.matches(path, rule.get("patterns") or []):
+                facts["rules"].setdefault(rule.get("name", "?"), []).append(path)
+    current, in_hunk = None, False
+    for line in patch.splitlines():
+        if line.startswith("diff --git "):
+            current, in_hunk = None, False
+        elif line.startswith("@@"):
+            in_hunk = True
+        elif not in_hunk:  # a file's header; inside a hunk a line starting `+++ ` is content
+            if line.startswith(("+++ b/", '+++ "b/')):
+                current = line.rstrip("\t")[4:].strip('"')[2:]
+        elif (line.startswith("+") and _SWITCHED_OFF.search(line) and current and settings.is_test(current)
+              and current not in facts["off"]):
+            facts["off"].append(current)
+    return facts
+
+
+def _handoff_markdown(model, cell):
+    """The part of the pull request description written for QE, in the order they need it: what
+    the developer states, what the plan leaves to a person, the tests the branch removed or
+    switched off, the checks a person ran, and last the tests the plan names. Each part names
+    its source; a field the developer left out says so."""
+    settings, log = model.settings, model.log
+    names = lambda paths, limit=6: ", ".join("`%s`" % p for p in paths[:limit]) + (
+        " and %d more" % (len(paths) - limit) if len(paths) > limit else "")
+    out = ["", "### Testing handoff", "",
+           "For QE: what the developer tested, what is left for a person, and how to try the change.",
+           "", "**From the developer** (their own words; nobody checks them)", ""]
+    for name, label in tk.HANDOFF:
+        who, said = log.handoff.get(name, (None, None))
+        out.append("- %s: %s" % (label, "%s (%s)" % (cell(said), cell(who)) if said else "**not stated**"))
+    left = model.manual_only()
+    if left or model.left_for_qe:
+        out += ["", "**Left for QE** (the plan gives these no automated test)", ""]
+        scenarios = dict((s[0], s[2]) for s in model.scenarios)
+        out += ["- %s%s: %s" % (cell(text), " (%s)" % ", ".join([ident] + sorted(scenarios[ident])),
+                                "; ".join(cell(w) for w in what))
+                for ident, text, what in left if ident in scenarios]
+        out += [line for line in model.left_for_qe.splitlines() if line.strip()]
+    if model.examples:
+        out += ["", "<details><summary><b>Sample requests and responses</b>, per scenario (from plan.md; the "
+                    "tests named below send these)</summary>"]
+        for sid, text, _ in model.scenarios:
+            if sid in model.examples:
+                out += ["", "**%s %s**" % (sid, cell(text)), "",
+                        re.sub(r"(?i)<(/?)(details|summary)\b", r"&lt;\1\2", model.examples[sid])]
+        missing = [sid for sid, _, _ in model.scenarios if sid not in model.examples]
+        out += ["", "No sample in the plan for: %s" % ", ".join(missing)] if missing else []
+        out += ["", "</details>"]
+    facts = diff_facts(model.ticket.root, settings)
+    if facts:
+        out += ["", "**What the code change did to the tests** (read from the diff against `%s`)" % facts["base"], "",
+                "- Test files deleted: %s" % (names(facts["deleted"]) or "none"),
+                "- Tests switched off (`@Disabled` or `@Ignore` added): %s" % (names(facts["off"]) or "none"),
+                "- Changed: %d production file%s, %d test file%s, %d other" % (
+                    facts["production"], "" if facts["production"] == 1 else "s",
+                    facts["test"], "" if facts["test"] == 1 else "s", facts["other"])]
+        out += ["- %s: %s" % (rule.replace("-", " ").capitalize(), names(paths))
+                for rule, paths in sorted(facts["rules"].items())]
+    if model.slices:
+        out += ["", "**Test runs the developer saw** (each step's check, run when they accepted the step)", ""]
+        for sid, goal, _, _, status in model.slices:
+            who, result, sha, command, line = log.checks.get(sid) or (None,) * 5
+            if who:
+                text = "%s on commit `%s`%s: `%s`, \"%s\" (%s)" % (
+                    "passed" if result == "passed" else "**failed**", sha.rstrip("+"),
+                    " plus uncommitted changes" if sha.endswith("+") else "", cell(command), cell(line), cell(who))
+                if result != "passed" and status == "accepted":
+                    text += "; accepted all the same"
+            elif not re.search(r"`[^`]+`", model.plan.slice_info.get(sid, {}).get("exit check", "")):
+                text = "the plan names no command to run"
+            else:
+                text = "not run by the developer; the pull request's build is the only run"
+            out.append("- %s %s: %s" % (sid, cell(goal), text))
+    if model.scenarios:
+        out += ["", "<details><summary><b>Tests the plan names</b>, per requirement (from plan.md and the files on "
+                    "this branch)</summary>", "",
+                "| Requirement | Scenario | Level | Test | Test in code |", "| --- | --- | --- | --- | --- |"]
+        for sid, text, covers in model.scenarios:
+            tests = [(level, name) for ids, level, name in model.tests if sid in ids] or [("", "")]
+            for level, name in tests:
+                manual = _level(level) == MANUAL
+                out.append("| %s | %s %s | %s | %s | %s |" % (
+                    ", ".join(sorted(covers)) or "none", sid, cell(text), cell(level) or "none",
+                    cell(name) if manual else "`%s`" % cell(name) if name else "**none named**",
+                    "" if not name else "a person checks" if manual else "yes" if model.test_exists(name) else "**not yet**"))
+        out += ["", "\"Test in code\" says a file named after the test's class mentions the method. Whether it "
+                    "ran and passed is the pull request's build.", "", "</details>"]
+    return out
+
+
 def markdown(settings, ticket):
     """The same facts as the page, as markdown short enough for a pull request description:
-    what waits for a human, the decisions, the slices with their reports, and the review."""
+    what waits for a human, the decisions, the slices with their reports, the testing handoff
+    for QE, and the review."""
     model = Model(settings, ticket)
     plan, log = model.plan, model.log
     cell = lambda text: " ".join((text or "").split()).replace("|", "\\|")
@@ -810,6 +975,9 @@ def markdown(settings, ticket):
     queue = model.queue()
     out.append("### Needs you" if queue else "Nothing is waiting for a human.")
     out += ["- **%s %s**: %s (%s)" % (kind, ident, cell(text), how) for kind, ident, text, how in queue]
+    built = plan.tier == "T0" or log.state in ("IN_REVIEW", "APPROVED", "DONE")
+    if built:
+        out += _handoff_markdown(model, cell)
     if plan.decisions:
         out += ["", "### Decisions"]
         for d in plan.decisions:
@@ -818,11 +986,13 @@ def markdown(settings, ticket):
             out.append("  - Recommendation: %s" % (cell(d.get("recommendation")) or "none"))
             out.append("  - Answer: %s" % (cell(d.get("answer")) or "**not answered**"))
     if model.slices:
-        out += ["", "### Slices", "", "| Slice | Goal | Status | Report |", "| --- | --- | --- | --- |"]
+        out += ["", "### Slices", "", "| Slice | Goal | Status | Implementer's report |", "| --- | --- | --- | --- |"]
         out += ["| %s | %s | %s | %s |" % (sid, cell(goal), status, cell(log.reports.get(sid)))
                 for sid, goal, _, _, status in model.slices]
     for gate, text in sorted(log.overrides.items()):
         out.append("\n**Override** `%s` by %s" % (gate, text))
+    if not built:
+        out += _handoff_markdown(model, cell)
     for title, head, rows in model.rounds[-1:]:
         out += ["", "### Review: %s%s" % (title.lower(), ", reviewed at `%s`" % head if head else "")]
         rows = [r for r in rows if r.get("id")]

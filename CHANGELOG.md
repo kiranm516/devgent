@@ -14,6 +14,44 @@ If you add `.github/agent-additions/`, add `.github/agent-additions/**` to the p
 `workflow-gates` tier rule. Otherwise none required. A plan already in flight must name a class on every scenario row to pass `structure`:
 add a `Class` column to its scenario table (see "The ticket page" below).
 
+### A testing handoff for QE
+
+- The pull request description (`./devgent view --md`, which `submit` and `ready` write) now
+  carries a "Testing handoff" in the order QE needs it: what the developer states; what the
+  plan leaves to a person; the test files the branch deleted or switched tests off in
+  (`@Disabled`, `@Ignore`), with the changed files under a tier rule; the test runs the
+  developer saw; and, folded away, each requirement and scenario with its named test and
+  whether it is in the code. A T0 ticket carries the developer's part and the diff's.
+- New command `./devgent handoff`: at a terminal it asks four questions (what was not tested
+  and why, where it could break, how to exercise it, what was checked by hand); Enter keeps an
+  answer. `./devgent handoff <field> "<text>"` records one (`not-tested`, `risk`, `exercise`,
+  `verified`). Each is an entry in `log.md` with the driver's name; a field nobody stated
+  shows as "not stated". `./devgent status` reminds the driver once every slice is accepted,
+  and `ready` (for T0, `submit`) offers the questions before it writes the pull request.
+- At a terminal, `./devgent slice accept S-01` now asks whether to run the slice's exit check
+  (the command between backticks on its `Exit check` line). Enter skips it. On a yes it runs
+  in your shell and `log.md` records passed or failed with the commit; after a failure it asks
+  whether to accept anyway. A command the hook refuses an agent is not offered. Before it
+  asks, `accept` names any test file the slice's commits deleted or switched tests off in.
+- New test level `Manual` for a scenario no automated test can cover (P-22): the Test cell
+  says what a person checks and why no test can. The ticket page marks the row QE instead of
+  looking for a test file. New optional plan section `## Left for QE` for exploratory
+  charters, shown to QE as written. The plan template, the architect, the reviewer's plan
+  challenge and the `spring-boot-testing` skill describe both. A plan in flight needs no change.
+- For an endpoint, the plan now carries one sample request and response per scenario, under
+  `### SC-01` in "Scenarios and API contract", and for a downstream scenario what the other
+  service answers. The handoff shows them to QE, folded, and names the scenarios without one.
+  The implementer is told to send that request and assert that response in the scenario's
+  test, and to stub the other service over HTTP (WireMock where the repository has it; the
+  `spring-boot-testing` skill, "An endpoint's scenarios"); the reviewer checks both. The plan
+  template used to ask for examples as free text. A plan in flight needs no change.
+- Once every slice is accepted, the testing handoff leads the pull request description.
+- The hook blocks `./devgent handoff` for agents and refuses an agent's edit to `log.md` that
+  would add, change or remove a handoff or exit-check entry, or an HTML comment mark.
+- The slices table in the description heads the report column "Implementer's report", since an
+  agent wrote it.
+- No gate reads any of this, and `structure` is unchanged: it accepted a `Manual` row before.
+
 ### Fixes
 
 - On Windows, `./devgent go`, `status` and `check` crashed with `UnicodeDecodeError` and

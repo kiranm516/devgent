@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from . import ci, config, refs, stats, ticket as tk, view
+from . import ci, config, hook, refs, stats, ticket as tk, view
 
 # structure errors only the approver can clear: the plan is ready to send while these are open
 APPROVER_OWNED = re.compile(r"has no approver's answer|needs a disposition|rejected without a reason"
@@ -377,6 +377,87 @@ def _not_ready(root, settings, ticket, plan, log, slice_id):
     return out
 
 
+def _interactive():
+    return sys.stdin.isatty()
+
+
+def _run_check(root, command):
+    """Run a slice's exit check in the shell, showing its output as it comes. Returns the exit
+    code and the line that says how it ended: the build tool's `BUILD ...` line, else the last one."""
+    proc = subprocess.Popen(command, shell=True, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            universal_newlines=True, errors="replace")
+    last = verdict = ""
+    try:
+        with proc.stdout:
+            for line in proc.stdout:
+                sys.stdout.write(line)
+                if line.strip():
+                    last = line.strip()
+                    if re.search(r"\bBUILD [A-Z]+", line):
+                        verdict = last
+        return proc.wait(), (verdict or last)[:160]
+    except KeyboardInterrupt:
+        proc.kill()
+        proc.wait()
+        raise
+
+
+def _slice_files(root, slice_id):
+    """The files the slice's commits changed."""
+    base = tk.default_base(root)
+    listed = tk.git(root, "log", "--format=", "--name-only", "--no-renames", "-E", "-i", "--grep",
+                    "^Slice: %s[[:space:]]*$" % slice_id, *(["%s..HEAD" % base] if base else []), check=False)
+    return {line.strip('"') for line in listed.splitlines()}
+
+
+def _dirty(root, settings):
+    """Whether the working tree holds changes outside the ticket folders."""
+    for line in tk.git(root, "status", "--porcelain", "--untracked-files=all", check=False).splitlines():
+        path = (line[3:] if line[2:3] == " " else line[2:]).split(" -> ")[-1].strip('"')
+        if not settings.ticket_of(path):
+            return True
+    return False
+
+
+def _exit_check(root, settings, ticket, plan, slice_id):
+    """Before the driver accepts a slice: name the test files the slice deleted or switched
+    tests off in, and offer to run the slice's exit check here, as the driver, so that log.md
+    holds a result a person saw instead of the implementer's word. A failure is recorded and
+    the driver decides; a command the hook would refuse an agent is not offered."""
+    facts, mine = view.diff_facts(root, settings) or {}, None
+    for label, paths in (("deleted the test file", facts.get("deleted")),
+                         ("added `@Disabled` or `@Ignore` in", facts.get("off"))):
+        if paths:
+            mine = _slice_files(root, slice_id) if mine is None else mine
+            for path in sorted(set(paths) & mine):
+                print("note: %s %s %s" % (slice_id, label, path))
+    found = re.search(r"`([^`]+)`", plan.slice_info.get(slice_id, {}).get("exit check", ""))
+    if not found or not _interactive():
+        return
+    command = "".join(ch for ch in found.group(1).strip() if ch.isprintable())
+    try:
+        hook.check_shell(command, settings, root)
+    except hook.Deny as deny:
+        print("exit check `%s` not offered: %s" % (command, deny.reason))
+        return
+    if _ask("Run %s's exit check now, in this shell? Read it first:\n  %s\n[y/N, Enter skips] "
+            % (slice_id, command)).lower() not in ("y", "yes"):
+        print("exit check not run; the pull request will say so")
+        return
+    try:
+        code, line = _run_check(root, command)
+    except KeyboardInterrupt:
+        raise FlowError("exit check stopped; nothing recorded, and %s is still awaiting review" % slice_id)
+    result = "passed" if code == 0 else "failed"
+    # the check ran on the files on disk: say so when they are more than the commit
+    sha = (tk.git(root, "rev-parse", "--short", "HEAD", check=False) or "0") + ("+" if _dirty(root, settings) else "")
+    ticket.append_log("check %s by %s: %s at %s, `%s`: %s" % (
+        slice_id, _who(root).replace(":", " "), result, sha, command, _one_line(line).replace("`", "'") or "no output"))
+    print("\nexit check %s (exit code %d); recorded in %s" % (result, code, ticket.rel("log.md")))
+    if code and _ask("Accept %s anyway? [y/N] " % slice_id).lower() not in ("y", "yes"):
+        raise FlowError("%s is still awaiting review" % slice_id)
+
+
 def slice_step(root, action, slice_id, message=None, reopen=None):
     settings, ticket = _active(root)
     slice_id = slice_id.upper()
@@ -423,6 +504,7 @@ def slice_step(root, action, slice_id, message=None, reopen=None):
     else:
         if current != "awaiting-review":
             raise FlowError("%s is not awaiting review (status: %s)" % (slice_id, current or "not started"))
+        _exit_check(root, settings, ticket, plan, slice_id)
         ticket.append_log("slice %s accepted" % slice_id)
     expected = {"start": "started", "review": "awaiting-review", "accept": "accepted"}[action]
     now = ticket.log().slice_status.get(slice_id)
@@ -437,6 +519,8 @@ def slice_step(root, action, slice_id, message=None, reopen=None):
             return
         _set_state(ticket, "IN_REVIEW", "all slices accepted")
         print("all slices are accepted: state IN_REVIEW. Run the reviewer on the diff, in a new session")
+        for hint in filter(None, [_handoff_hint(ticket)]):
+            print(hint)
 
 
 def _slices(plan):
@@ -570,6 +654,70 @@ def override(root, gate, reason):
     ticket.append_log("override %s by %s: %s" % (gate, who, reason.strip()))
     print("recorded in %s; commit it so CI sees it. It will be reviewed in the retrospective."
           % ticket.rel("log.md"))
+
+
+# what `./devgent handoff` asks at a terminal, per field
+HANDOFF_ASKS = {
+    "not-tested": "What did you not test, and why? (say \"nothing\" and why, if so)",
+    "risk": "Where could this break? (the part you trust least)",
+    "exercise": "How does QE try it? (environment, flag, test data, one request)",
+    "verified": "What did you check by hand, and where?",
+}
+
+
+def _unstated(ticket):
+    stated = ticket.log().handoff
+    return [name for name, _ in tk.HANDOFF if name not in stated]
+
+
+def _handoff_hint(ticket):
+    """One line that sends the driver to `handoff` while a field is unstated, else nothing."""
+    left = _unstated(ticket)
+    return ("for QE: `./devgent handoff` asks what you did not test and how to try the change "
+            "(%d of %d not stated yet)" % (len(left), len(tk.HANDOFF))) if left else ""
+
+
+def _handoff_prompt(root, ticket):
+    """Ask the driver each field in turn; Enter keeps what is there."""
+    stated = ticket.log().handoff
+    print("For QE, in the pull request. Enter keeps what is there.\n")
+    for name, label in tk.HANDOFF:
+        now = stated.get(name, (None, None))[1]
+        said = _ask("%s\n%s> " % (HANDOFF_ASKS[name], "  now: %s\n" % now if now else ""))
+        if said.strip():
+            ticket.append_log("handoff %s by %s: %s" % (name, _who(root).replace(":", " "), _one_line(said)))
+        print("")
+    left = _unstated(ticket)
+    print("%s. `./devgent submit` or `ready` commits it and puts it in the pull request"
+          % ("still not stated: %s" % ", ".join(left) if left else "all four are stated"))
+
+
+def handoff(root, field=None, text=""):
+    """What the driver states for QE, as entries in log.md that the pull request description
+    shows. Without a field: asks each in turn at a terminal, else lists what each says now."""
+    _, ticket = _active(root)
+    names = dict(tk.HANDOFF)
+    if field is None:
+        if _interactive():
+            return _handoff_prompt(root, ticket)
+        stated = ticket.log().handoff
+        for name, label in tk.HANDOFF:
+            who, said = stated.get(name, (None, None))
+            print("%-11s %s: %s" % (name, label, "%s (%s)" % (said, who) if said else "not stated"))
+        print('\nstate one with `./devgent handoff <field> "<text>"`, or run `./devgent handoff` at a terminal '
+              "to be asked each; `./devgent view --md` shows them as the pull request will")
+        return
+    field = field.lower().replace("_", "-")
+    field = {"nottested": "not-tested", "untested": "not-tested", "risks": "risk"}.get(field, field)
+    if field not in names:
+        raise FlowError("unknown field %s (one of: %s)" % (field, ", ".join(n for n, _ in tk.HANDOFF)))
+    if not text.strip():
+        raise FlowError('say it in words: `./devgent handoff %s "<text>"`; where there is nothing, say so and why'
+                        % field)
+    ticket.append_log("handoff %s by %s: %s" % (field, _who(root).replace(":", " "), _one_line(text)))
+    left = _unstated(ticket)
+    print("%s: recorded.%s `./devgent submit` or `ready` commits it and puts it in the pull request"
+          % (names[field], " Still not stated: %s." % ", ".join(left) if left else ""))
 
 
 def answer(root, decision_id, text, quiet=False):
@@ -884,6 +1032,9 @@ def status(root):
     for gate, text in sorted(log.overrides.items()):
         print("override      %s by %s" % (gate, text))
     print("\nnext: %s" % next_step(root, settings, ticket, plan, log, approval))
+    if log.state in ("IN_REVIEW", "APPROVED") or (plan and plan.tier == "T0" and log.state not in ("DONE", "ABANDONED")):
+        for hint in filter(None, [_handoff_hint(ticket)]):
+            print(hint)
     return 0
 
 
@@ -998,11 +1149,26 @@ def _open_pull_request(root, settings, body, draft):
     print(_run(root, argv, stdin=body))
 
 
+def _offer_handoff(root, ticket, commit=True):
+    """Before the pull request is written: where the driver left a handoff field unstated, ask
+    for them now at a terminal, or say so. A no sends the pull request as it is."""
+    left = _unstated(ticket)
+    if not left:
+        return
+    print("\nnote: the pull request will tell QE these are not stated: %s" % ", ".join(left))
+    if _interactive() and _ask("State them now? [y/N] ").lower() in ("y", "yes"):
+        _handoff_prompt(root, ticket)
+        if commit:
+            _commit_record(root, ticket, ticket.plan(), "handoff for QE")
+
+
 def submit(root):
     """Commit the ticket folder, run the gates, push the branch and open the pull request (a draft
     for T1 and T2), with the ticket's summary as its description."""
     settings, ticket, plan = _ticket_with_plan(root)
     branch = _branch(root)
+    if plan.tier == "T0":  # a T0 ticket never runs `ready`: this is its pull request
+        _offer_handoff(root, ticket, commit=False)  # the commit below takes it with the task note
     _commit_record(root, ticket, plan)
     report = _gates(root)
     pr, push = _pull_request(root), _unpushed(root)
@@ -1060,6 +1226,7 @@ def ready(root):
     failing = _gates(root, ready=True).failed
     if settings.plan_approver == "driver" and plan.tier != "T0" and not tk.driver_agreement(root, ticket)[0]:
         print("\nnote: %s" % tk.driver_agreement(root, ticket)[1])
+    _offer_handoff(root, ticket)
     if failing:
         print("\nnote: gates fail above, and CI will fail the pull request the same way until they are "
               "fixed or a person overrides them (`./devgent override <gate> <reason>`).")

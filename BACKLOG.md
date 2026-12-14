@@ -47,6 +47,40 @@ says what it is, why it waits, and what would bring it back. The implemented one
   MCP tool); and VS Code's Local sessions answer a hook that cannot parse its input only in the
   nested form, which the kit sends only when it could read the event name.
 
+## Waiting on real tickets (testing handoff, December 2026)
+
+Set aside when the testing handoff for QE was built. Each waits on the same thing: a few
+developers running real tickets with it, and a QE reader saying what they used and what they
+ignored.
+
+- **A verdict per scenario on test quality.** The reviewer writes, per scenario, whether its
+  test would fail if the behaviour broke, into `review.md`; today that is pass 4 of the diff
+  review and silent when it finds nothing. A verdict on every scenario turns into a column of
+  "yes": ask only for the scenarios where the answer is no or unsure, with the count checked.
+- **Mutation testing on the changed classes.** PIT scoped to the classes the branch changed,
+  its score shown in the handoff as a number and never as a threshold. The only cheap check on
+  whether a passing test proves anything. Waits on a service repository with PIT set up; PIT's
+  own goal for mutating only changed files is reported removed, so the class list would be
+  built from the diff.
+- **Recording an escaped defect against its ticket.** QE records a defect found after the
+  handoff, with the scenario it maps to (or that none did) and the level that should have
+  caught it, so `./devgent stats` can show it and a recurring pattern can become a line in the
+  plan template. Open: where it is written, since the ticket's folder is merged by then and CI
+  expects a pull request to add exactly one ticket folder.
+- **QE scenarios before planning.** QE adds scenarios the plan must cover, before the
+  architect writes it. `./devgent add` can hand them over as a note today; nothing marks them
+  as QE's or checks the plan picked them up.
+- **A QE or verifier agent.** A role that derives tests or checks evidence without having seen
+  the implementation. A new role touches `config.ROLES`, the hook's role rules, the install
+  list, `flow.next_action` and an agent file, and waits on P-20; a verifier running on the same
+  model shares the implementer's blind spots, so the person reading each slice stays.
+- **Gates on any of it.** A named test that is not in the tree (P-12), a `Manual` row with no
+  reason, an endpoint scenario with no sample, a handoff field left unstated. All are shown
+  and none blocks, by the December 2026 decision to add no gate while the flow is being
+  learned. Revisit with the escaped-defect numbers.
+- **The handoff on the ticket page.** `./devgent view` (the HTML page) shows the `Manual` rows
+  and not the rest of the handoff; the pull request description is where QE reads it.
+
 ## No need seen yet
 
 - **Let slices declare their order (P-14).** An optional `After: S-01` line that `slice start`
@@ -65,7 +99,6 @@ says what it is, why it waits, and what would bring it back. The implemented one
   that are not under Drift since December 2026; no gate reads it.
 - `parent` and `related` ticket fields for stacked tickets (P-19). A related ticket can be
   handed to the agents as a reference since December 2026; the plan has no field for it.
-- A `Manual` test level for requirements no automated test can cover (P-22).
 - Writing human answers and dispositions without a checkout (P-23). `./devgent dispose` and
   `./devgent approve` exist since December 2026 but need a checkout of the ticket's branch.
 - `./devgent go` unattended: it starts each agent interactively since December 2026

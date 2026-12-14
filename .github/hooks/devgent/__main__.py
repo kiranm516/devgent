@@ -37,11 +37,17 @@ Every day
   tier [--paths FILE...]         tier floor the path rules set for this branch, or for the files named
   slice start|review|accept S-01 move a slice forward (one at a time)
       review S-01 -m "<report>"  hand a committed slice over, with the implementer's one-line report
+      accept S-01                at a terminal it first offers to run the slice's exit check
+                                 (Enter skips it)
       start S-01 --reopen "F-01" reopen an accepted slice for a fix round (human only)
   state <STATE> [reason]         set the ticket's state
   check                          run the pull request gates locally, on what is committed
   view [--open|--md|--business]  the ticket page: needs you, assumptions, behaviour, coverage, slices, drift
                                  (--md: a summary for the pull request, `gh pr edit --body-file -`)
+  handoff [<field> "<text>"]     tell QE what the kit cannot know, before `ready`: alone it asks
+                                 four questions (what was not tested, where it could break, how
+                                 to try it, what you checked by hand); with a field (not-tested,
+                                 risk, exercise, verified) it records that one
   answer D-01 A [note]           write the approver's answer to a decision into plan.md
   dispose O-01 accepted|rejected|deferred [reason or owner]
                                  write the approver's disposition of a plan objection into review.md
@@ -113,6 +119,9 @@ COMMANDS = (
         ("submit", "commit the ticket folder, run the gates, push and open the pull request", ["submit"]),
         ("slice", "move a slice forward: start, review (the implementer), accept (after you read it)",
          ["slice accept S-01", 'slice review S-01 -m "<report>"', 'slice start S-01 --reopen "F-01"']),
+        ("handoff", "tell QE what was not tested, where it could break and how to try the change (asks, at a terminal)",
+         ["handoff", 'handoff not-tested "concurrent updates: no test, needs two instances"',
+          'handoff exercise "flag orders.validate on; POST /orders without customerId gives 400"']),
         ("ready", "run the gates, push and mark the pull request ready for the diff review", ["ready"]),
         ("state", "set the ticket's state by hand", ['state BLOCKED "waiting on Q-01, owner Ana"', "state DONE"]),
         ("override", "record a human override of one gate", ['override tier-floor "comment-only migration"',
@@ -157,7 +166,7 @@ COMMANDS = (
 )
 # commands that act on one ticket and so take `-t <ticket-id>`
 TICKET_COMMANDS = ("status", "go", "next", "submit", "approve", "agree", "ready", "slice", "state", "override", "stats", "view",
-                   "check", "tier", "share", "answer", "dispose")
+                   "check", "tier", "share", "answer", "dispose", "handoff")
 
 
 def _parser():
@@ -214,13 +223,17 @@ def _parser():
     p.add_argument("--open", action="store_true", help="open the page in the default browser")
     kind = p.add_mutually_exclusive_group()
     kind.add_argument("--md", action="store_true",
-                      help="print a markdown summary instead: what needs a human, decisions, slices, review brief")
+                      help="print a markdown summary instead: what needs a human, decisions, slices, the testing "
+                           "handoff for QE, review brief")
     kind.add_argument("--business", action="store_true",
                       help="write the page for a product owner or business analyst instead: behaviour, decisions "
                            "and open questions in one file to attach to the tracker ticket")
     p = sub.add_parser("answer")
     p.add_argument("decision")
     p.add_argument("answer", nargs="+")
+    p = sub.add_parser("handoff")
+    p.add_argument("field", nargs="?")
+    p.add_argument("text", nargs="*")
     p = sub.add_parser("dispose")
     p.add_argument("objection")
     p.add_argument("disposition")
@@ -614,6 +627,8 @@ def main(argv=None):
         flow.slice_step(root, args.action, args.slice, message=args.message, reopen=args.reopen)
     elif args.cmd == "state":
         flow.set_state(root, args.state, " ".join(args.reason))
+    elif args.cmd == "handoff":
+        flow.handoff(root, args.field, " ".join(args.text))
     elif args.cmd == "answer":
         flow.answer(root, args.decision, " ".join(args.answer))
     elif args.cmd == "view":

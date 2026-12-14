@@ -190,6 +190,42 @@ Out of scope: refunds (handled by billing on the existing `OrderCancelled` event
 
 - Not applicable: downstream, the change adds no outbound call
 
+### SC-01
+```http
+POST /orders/7f3a/cancel
+Authorization: Bearer <the owner's token>
+```
+```http
+HTTP/1.1 200
+Content-Type: application/json
+
+{"id": "7f3a", "status": "CANCELLED"}
+```
+
+### SC-02
+```http
+POST /orders/91bc/cancel
+Authorization: Bearer <the owner's token>
+```
+```http
+HTTP/1.1 409
+Content-Type: application/problem+json
+
+{"type": "order-not-cancellable", "title": "Conflict", "detail": "Order 91bc is SHIPPED"}
+```
+
+### SC-03
+```http
+POST /orders/7f3a/cancel
+Authorization: Bearer <another customer's token>
+```
+```http
+HTTP/1.1 404
+Content-Type: application/problem+json
+
+{"type": "order-not-found", "title": "Not Found"}
+```
+
 ## Design
 
 Today only `OrderAdminController.java:58` can cancel, through `OrderService.cancel`
@@ -260,10 +296,19 @@ whole step is `./devgent agree`, run by the driver, and the same rule holds for 
 ./devgent slice review S-01 -m "status check in cancel (R-01, R-02); OrderServiceTest 4 passed; no deviation"
                                        # go then shows the report: you read the slice's diff
                                        # "Accept S-01 and go on? [y/N]" y -> S-02, refused until S-01 is accepted
+                                       # on a yes: "Run S-01's exit check now, in this shell?" y runs
+                                       #   `./gradlew test --tests '*OrderServiceTest'` in front of you
+                                       #   and records "passed" with the commit; Enter skips it
 ```
 
 By hand that is `./devgent slice start S-01`, "Use the implementer agent to build S-01", and
 `./devgent slice accept S-01` once you have read it. Accepting is always a person's step.
+
+The samples under `### SC-01` to `### SC-03` are what the tests send and assert:
+`OrderControllerTest.otherCustomersOrderIsNotFound` posts SC-03's request with another
+customer's token and asserts the 404 and the `order-not-found` type. The unit test for SC-02
+takes the sample's values (a `SHIPPED` order) as its input. SC-04 and SC-05 have no sample in
+this plan, and the pull request will say so.
 
 While S-01 is active the hook refuses any write outside its `Paths`, so the implementer cannot
 drift into the controller early. `slice review` refuses while work is uncommitted, a commit lacks
@@ -276,10 +321,23 @@ before the push and not in CI.
 ./devgent go                           # accepting the last slice set IN_REVIEW; go starts the reviewer in a
                                        #   new session: findings, the reviewed commit and a brief in
                                        #   review.md, committed by the reviewer
+./devgent handoff                      # four questions for QE; your answers lead the pull request:
+                                       #   What did you not test, and why?   > two cancels at once: no test
+                                       #   Where could this break?           > the event when billing is down
+                                       #   How does QE try it?               > dev, any PAID order of user qa-1,
+                                       #                                       POST /orders/{id}/cancel
+                                       #   What did you check by hand?       > cancelled one locally, saw the event
+./devgent view --md                    # the description as QE will read it
 ./devgent ready                        # commits log.md, runs the gates, then asks before it pushes and
-                                       #   marks the PR ready (go runs it once the review leaves nothing open)
+                                       #   marks the PR ready (go runs it once the review leaves nothing open);
+                                       #   it offers the four questions if you skipped them
 ./devgent stats                        # how long each phase took
 ```
+
+QE opens the pull request and reads the "Testing handoff" at the top of its description: the
+driver's four answers, the samples to try, any test file the branch deleted or switched off,
+that S-01's exit check passed in front of a person, and each requirement with its test. See
+[The testing handoff](../README.md#the-testing-handoff).
 
 The approver reads the review brief and the diff and approves on GitHub. After the merge, the
 driver writes the retrospective in `log.md` and runs `./devgent state DONE`.

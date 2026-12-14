@@ -48,14 +48,21 @@ T1 and T2: fill the seven core sections of `plan.md`.
    of these describes the row) and the requirements it covers. Do not add a
    row for a class that cannot occur: write one `- Not applicable: <class>, <reason>` line under
    the table instead, so the reader can tell it from a class you forgot. When an expected result
-   depends on a decision, name the decision (`D-01`) in the cell. For endpoints give method, path, auth, and request and response
-   examples in the service's real error format (copy an existing one; cite the file).
+   depends on a decision, name the decision (`D-01`) in the cell. For endpoints give method, path and auth, and under the table
+   one sample per scenario as `### SC-01`: the request and the response in the service's real
+   error format (copy an existing one; cite the file), and for a downstream scenario what the
+   other service answers. These are the tests' input and assertion, and QE's way to try it.
 4. **Design**: current flow with evidence, proposed flow, and the `### Change map` of files with
    a reason each. Mark uncertain locations "tentative". Use the `minimal-change` skill: plan
    nothing no requirement needs, reuse what the codebase already has, and list every caller, test
    and fixture the change breaks, and the documentation it makes stale.
 5. **Test matrix**: every scenario mapped to a level and a named test. Written now, before any
-   code. Use the `spring-boot-testing` skill to choose levels.
+   code. Use the `spring-boot-testing` skill to choose levels. A scenario no automated test can
+   cover gets the level `Manual`, with what a person checks and why no test can in the Test
+   cell; never use it to skip a test that could be written. Under `## Left for QE` write two to
+   four charters ("Explore <area> with <data or condition> to discover <risk>") for what this
+   change leaves to QE: other services, production-like data, load. Leave the section out when
+   there is nothing.
 6. **Slices**: ordered `### S-01: goal` blocks, each with Covers, Paths and Exit check.
    Each slice is one coherent behaviour with its tests and stays within the production-line cap
    (`slice.max_production_lines` in `.github/devgent.yml`). Every requirement belongs to a

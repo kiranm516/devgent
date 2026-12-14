@@ -309,6 +309,8 @@ cd ../service-repo.worktrees/ABC-123     # driver: everything else runs inside t
 ./devgent slice review S-01 -m "<report>"   # implementer: slice is committed
 ./devgent slice accept S-01              # driver: after reading the slice; the last accept sets IN_REVIEW
 ./devgent slice start S-01 --reopen "F-01"  # driver: only if the review left findings to fix
+./devgent handoff                        # driver: four questions for QE: what was not tested, where it
+                                         #   could break, how to try it, what you checked by hand
 ./devgent ready                          # driver: runs the gates, then asks before it pushes and
                                          #   marks the PR ready; the approver reviews the diff
 ```
@@ -335,8 +337,8 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 | 1. Triage | scout, driver | The `scout` proposes a tier, lists the files and saves its report as `.scratch/triage-ABC-123.md`. `./devgent start ABC-123` reads the tier and the files from it, takes the higher of the proposal and the path floor (`--tier` raises it; `--paths <files>` stands in for a report), puts the report under `## Triage` in the plan and creates the ticket's worktree, its branch and the ticket folder; `cd` into the worktree for the rest. |
 | 2. Plan | architect, reviewer | The `architect` fills `plan.md`, starting with the scout's report under `## Triage`; the `reviewer` records up to five objections (the plan challenge). `./devgent go` starts whichever is due, each in its own session; by hand, in a new session: "Use the reviewer agent. Challenge the plan of ticket ABC-123." `./devgent status` names what is still missing and whose turn it is, with that prompt. |
 | 3. Approve the plan | driver, approver | With `approval.plan: driver`, the driver reads the plan and runs `./devgent agree`, and the rest of this step does not apply. Otherwise: `./devgent submit` commits the ticket folder, runs the gates and, after a yes, pushes and opens a draft PR with the decisions in its description. The approver, in a checkout of the branch (`./devgent start ABC-123` makes one), runs `./devgent approve`: it shows each open decision with its options and recommendation and each objection, writes the answers and dispositions, commits and, after a yes, pushes and submits the approving review. Or by hand: `./devgent answer D-01 A`, `./devgent dispose O-01 accepted`, commit, push, approve on GitHub. The approver is not the driver. |
-| 4. Implement | implementer, driver | Per slice: you run `./devgent next` (or `./devgent slice start S-01`), the `implementer` builds and commits it with a `Slice: S-01` trailer and runs `./devgent slice review S-01 -m "<report>"` (refused while the slice is uncommitted, untrailered, outside its paths or over the cap), you look at it, `./devgent slice accept S-01`. A person reads every slice before the next one starts. |
-| 5. Review | reviewer, approver | Accepting the last slice sets `IN_REVIEW`. The `reviewer`, in a new session, writes and commits findings, the commit it reviewed and a one-screen brief (at most two fix rounds). Findings marked `fix` go back to the implementer: `./devgent slice start S-01 --reopen "F-01"` reopens the accepted slice. A human decides the ones marked `decide`. `./devgent ready` runs the gates and, after a yes, pushes and marks the PR ready; a human approves the diff; merge follows the normal process. |
+| 4. Implement | implementer, driver | Per slice: you run `./devgent next` (or `./devgent slice start S-01`), the `implementer` builds and commits it with a `Slice: S-01` trailer and runs `./devgent slice review S-01 -m "<report>"` (refused while the slice is uncommitted, untrailered, outside its paths or over the cap), you look at it, `./devgent slice accept S-01` (it offers to run the slice's exit check first). A person reads every slice before the next one starts. |
+| 5. Review | reviewer, approver | Accepting the last slice sets `IN_REVIEW`. The `reviewer`, in a new session, writes and commits findings, the commit it reviewed and a one-screen brief (at most two fix rounds). Findings marked `fix` go back to the implementer: `./devgent slice start S-01 --reopen "F-01"` reopens the accepted slice. A human decides the ones marked `decide`. Before `./devgent ready`, the driver tells QE what was not tested and how to try the change: `./devgent handoff` asks four questions. `./devgent ready` runs the gates and, after a yes, pushes and marks the PR ready; a human approves the diff; merge follows the normal process. |
 
 | Command | What it does |
 | --- | --- |
@@ -354,10 +356,11 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 | `./devgent approve` | The approver's step: asks for an answer to each open decision and a disposition for each objection, commits them, then asks before it pushes and submits an approving review. Stops without approving while any is left open. GitHub does not let the PR's author approve it |
 | `./devgent ready` | Commits the ticket folder, runs the gates as CI does for a PR that is ready and shows them, then asks before it pushes, rewrites the PR description and marks the PR ready for review. With `approval.plan: driver` it opens the pull request, ready for review, if the branch has none. Failing gates do not stop it: the question says they fail, and CI will fail the PR the same way |
 | `./devgent tier [--paths <files>]` | Tier floor the path rules set for the files changed on this branch, or for the files named (triage, before anything changed) |
-| `./devgent slice start\|review\|accept S-01` | Moves a slice forward. Refuses a second slice while one is in progress or awaiting review. `review -m "<report>"` records the implementer's one-line report and first runs the slice's gates; `start --reopen "<findings>"` reopens an accepted slice for a fix round. |
+| `./devgent slice start\|review\|accept S-01` | Moves a slice forward. Refuses a second slice while one is in progress or awaiting review. `review -m "<report>"` records the implementer's one-line report and first runs the slice's gates; `start --reopen "<findings>"` reopens an accepted slice for a fix round. At a terminal `accept` first offers to run the slice's exit check; see [The testing handoff](#the-testing-handoff) |
 | `./devgent state <STATE> [reason]` | Sets the state on line 1 of `log.md` and logs the change. `BLOCKED` and `ABANDONED` need a reason. |
 | `./devgent check` | Runs the CI gates locally, on what is committed |
-| `./devgent view [--open\|--md\|--business]` | Writes one HTML page for the ticket and prints its path; `--open` opens it. `--business` writes the page for people without GitHub access. `--md` prints a markdown summary for the pull request. See [The ticket page](#the-ticket-page) |
+| `./devgent view [--open\|--md\|--business]` | Writes one HTML page for the ticket and prints its path; `--open` opens it. `--business` writes the page for people without GitHub access. `--md` prints a markdown summary for the pull request, with the [testing handoff](#the-testing-handoff) for QE. See [The ticket page](#the-ticket-page) |
+| `./devgent handoff [<field> "<text>"]` | The driver tells QE what the kit cannot know. Alone, at a terminal, it asks four questions: what was not tested, where it could break, how to exercise it, what was checked by hand. With a field (`not-tested`, `risk`, `exercise`, `verified`) it records that one. Shown first in the pull request's [testing handoff](#the-testing-handoff) |
 | `./devgent answer D-01 A [note]` | Writes the approver's answer on that decision's `- Answer:` line in `plan.md` |
 | `./devgent dispose O-01 accepted\|rejected\|deferred [reason or owner]` | Writes the approver's disposition of a plan objection into its row in `review.md`. `rejected` needs a reason, `deferred` a named person |
 | `./devgent override <gate> <reason>` | Records a human override in `log.md`. `slice-size:S-03` or `slice-paths:S-03` covers one slice only |
@@ -371,7 +374,7 @@ do, one at a time. An approver who prefers GitHub's review page approves there.
 - Any change to `plan.md` cancels its approval, answers included: commit the answers first, then approve (`./devgent agree` and `./devgent approve` do it in that order). In [idea mode](#idea-mode) the plan may change freely until it is trued up; from its approval on, the same rule holds.
 - A T0 ticket carries only a short task note in `plan.md`. The driver approves it and normal PR review covers the diff.
 - Test code (`slice.test_paths`) sets no tier floor and does not count toward the slice cap, so adding tests to existing code is a T0 ticket whatever package it is in; deleting a test file (renaming or moving one counts) still takes the tier of its path ([use case 12](docs/examples.md#12-tests-for-existing-code-t0)).
-- Agents may run `status`, `check`, `tier`, `view`, `share`, `context` and `slice review`. Starting a slice is the driver's step. The hook blocks agents from `go`, `next`, `submit`, `approve`, `agree`, `ready`, `override`, `answer`, `dispose`, `slice accept`, `slice start --reopen`, `update`, `install`, `models`, `additions` and `preset <name>`, and from `add`: the driver hands references over.
+- Agents may run `status`, `check`, `tier`, `view`, `share`, `context` and `slice review`. Starting a slice is the driver's step. The hook blocks agents from `go`, `next`, `submit`, `approve`, `agree`, `ready`, `override`, `answer`, `dispose`, `handoff`, `slice accept`, `slice start --reopen`, `update`, `install`, `models`, `additions` and `preset <name>`, and from `add`: the driver hands references over.
 - A decision is a `### D-01: question` block in `plan.md` with lettered options, a recommendation and its rationale. CI needs at least two options, a recommendation and the answer.
 
 ### Who approves the plan
@@ -434,7 +437,7 @@ opens with a one-line count and answers one question:
 | Decisions | What must I decide, and what is recommended? | The decision list |
 | Assumptions | What does the plan take as true without proof? | The scout's "Assumed" and "Unknown" lists under `## Triage`, change-map rows marked tentative, open questions |
 | Behaviour | What will the service do, in examples? | `Today:` and `After:` from the problem statement; each requirement with the scenarios that cover it; a tile per class of scenario: has an example, ruled out with a reason, or not mentioned |
-| Coverage | Is each scenario tested, and at which level? | The test matrix: scenarios against Unit, Web slice, Integration and Contract, the named test in its cell, a filled dot once the test exists in the tree |
+| Coverage | Is each scenario tested, and at which level? | The test matrix: scenarios against Unit, Web slice, Integration and Contract, the named test in its cell, a filled dot once the test exists in the tree. A `Manual` row is marked QE: a person checks it |
 | Flow | What is structurally different? | The plan's Mermaid diagrams |
 | Slices | What did each slice deliver and change? | Per slice: its scenarios, tests, commits, the files changed (tests first), the report, the findings on those files; then the change map with the slice that owns each file and the slice that changed it |
 | Drift | What moved from the plan? | Changed files the change map does not list, planned files never changed though their slice is accepted, commits naming no slice, what the plan's latest version added, changed or removed, overrides |
@@ -444,19 +447,65 @@ A T0 ticket shows only its task note.
 
 **Who gets what.** The driver, the approver and other developers open the page from the
 ticket's worktree. QE reads the pull request, where `./devgent view --md | gh pr edit
---body-file -` puts the summary. A product owner or business analyst has no GitHub access:
+--body-file -` puts the summary and [the testing handoff](#the-testing-handoff). A product owner or business analyst has no GitHub access:
 `./devgent view --business` writes the behaviour, the decisions and the open questions as one
 file with no script and nothing loaded from the network, stamped with the plan version and the
 commit. Attach it to the tracker ticket.
 
-**Feedback from outside GitHub** enters the record through a person, never through an agent
-reading the tracker. The approver's answer names its source (`./devgent answer D-01 A 'product
-owner, comment on ORD-142, 2026-11-24'`), an open question's `Answer source` cell links it, and
-a changed requirement or scenario is a plan revision that needs approval again.
+### The testing handoff
 
-Markdown is the record. The pages live under `.git/devgent/view/`, are never committed, and are
-written again on every run. The page loads Mermaid from a CDN to draw the plan's diagrams and
-shows their source when offline; the business page has no diagrams.
+The pull request description carries a part written for QE: what the developer tested, what
+is left for a person, and how to try the change. Once every slice is accepted it leads the
+description; before that the decisions do. It is in the order QE needs it, and each part names
+its source:
+
+| Part | Source | What it says |
+| --- | --- | --- |
+| From the developer | `./devgent handoff` | Not tested and why, where it could break, how to exercise it (environment, flag, test data), what a person checked by hand. A field nobody stated reads **not stated** |
+| Left for QE | `plan.md` | The scenarios whose only test is a `Manual` row, with what a person checks and why no test can, and the plan's `## Left for QE` charters |
+| Sample requests and responses | `plan.md` | Folded away: for an endpoint, each scenario's sample request and response, and the scenarios that have none. The tests send these |
+| What the code change did to the tests | the diff against the default branch | Test files deleted, test files where `@Disabled` or `@Ignore` was added, how many production and test files changed, and the changed files a tier rule names (database migrations, security configuration and so on), read as the tier floor reads them |
+| Test runs the developer saw | `./devgent slice accept` | Per slice: passed or failed, the commit, the command and its result line, and who ran it; or that the developer did not run it |
+| Tests the plan names | `plan.md` and the files on the branch | Folded away: each requirement and scenario with its level and named test, and whether that test is in the code |
+
+**Who does what.**
+
+| Who | When | What |
+| --- | --- | --- |
+| architect | writing the plan | For an endpoint, writes one sample request and response per scenario under `### SC-01`, and for a downstream scenario what the other service answers |
+| implementer | building a slice | Writes each endpoint scenario's test to send the sample request and assert the sample response, with the other service stubbed over HTTP (WireMock where the repository has it). The reviewer checks that |
+| architect | writing the plan | Gives a scenario no automated test can cover the level `Manual`, with what a person checks and why no test can; writes two to four charters under `## Left for QE` ("Explore <area> with <data or condition> to discover <risk>"). The reviewer's plan challenge objects to a `Manual` row a test could cover |
+| driver | accepting each slice | Answers `y` to run the slice's exit check and see it pass |
+| driver | before the pull request | Runs `./devgent handoff` and answers four questions |
+| QE | reading the pull request | Starts from "From the developer" and "Left for QE" |
+
+**Stating the handoff.** `./devgent handoff` at a terminal asks the four questions in turn;
+Enter keeps what is there. `./devgent status` reminds you once every slice is accepted, and
+`./devgent ready` (for a T0 ticket, `./devgent submit`) offers to ask them before it writes the
+pull request. A no sends it with the fields marked **not stated**. One field at a time, for a
+script or a quick correction:
+
+```bash
+./devgent handoff not-tested "two instances updating one order: no test, needs a second node"
+./devgent handoff risk "the retry after a 503 from the customer service"
+./devgent handoff exercise "flag orders.validate on; POST /orders without customerId gives 400"
+./devgent handoff verified "ran it locally against the dev customer service, saw the 400"
+```
+
+Each answer is an entry in `log.md` with the driver's name; the latest of a field is the one
+shown, and `submit` and `ready` commit it.
+
+**The exit check at `slice accept`.** The implementer reports its own test run; this is the
+run a person saw. At a terminal, `./devgent slice accept S-01` shows the command between
+backticks on the slice's `Exit check` line and asks whether to run it. Enter skips it, and the
+pull request then says the developer did not run it. On a yes it runs in your shell, in the
+worktree, and `log.md` records the result with the commit. When it fails you are asked whether
+to accept anyway. Reopening a slice for a fix round clears its result. Before it asks,
+`accept` names any test file the slice's commits deleted or switched tests off in.
+
+Only a person writes these entries: the hook blocks `./devgent handoff` and `slice accept` for
+agents and refuses an agent's edit that would add, change or remove one. No gate reads any of
+it.
 
 ### Letting the CLI start the agents
 
@@ -468,10 +517,10 @@ shows their source when offline; the business page has no diagrams.
 | Plan incomplete | With `## Triage` empty and no report saved, starts the `scout` first and puts its report under `## Triage`. Then starts the `architect`; once the plan is complete, the `reviewer` for the plan challenge |
 | Plan complete, not approved | Runs `submit` (asks first), then stops for the approver. With `approval.plan: driver`: lists the decisions, open questions and objections that wait for you and offers to go through them with the `architect`, one at a time, with its recommendation (it writes down what you confirm; a no asks for them at the terminal instead). Then asks whether you agree to the plan; a yes runs `agree` and carries on |
 | Approved, a slice to build | Starts the slice, then the `implementer` on it |
-| A slice handed over | Shows its report and what its commits changed (files and line counts), then asks `Accept S-01 and go on? [y/N/d]`: `d` shows the whole diff in git's pager and asks again; a no stops there |
+| A slice handed over | Shows its report and what its commits changed (files and line counts), then asks `Accept S-01 and go on? [y/N/d]`: `d` shows the whole diff in git's pager and asks again; a no stops there. On a yes it offers to run the slice's exit check first |
 | The implementer logged a plan mismatch | Stops and names `./devgent state PLANNING "mismatch S-02"`; after you run it, starts the `architect` on the revision, sends the new version for approval, and once it is approved sets `IMPLEMENTING` and continues the slice |
 | All slices accepted | Starts the `reviewer` on the diff, in a new session |
-| Review leaves nothing open | Runs `ready` (asks first) |
+| Review leaves nothing open | Runs `ready` (asks first), which offers the [handoff](#the-testing-handoff) questions for QE where they are not answered |
 
 **After a session.** `go` waits while an agent's session is open. When the agent is done, leave
 the session (`/exit`): `go` reads the ticket's files again and carries on with the next step, or
@@ -944,7 +993,7 @@ Only a human sets an override. Each names one gate and a reason, and is reviewed
 - **Role and model.** The CLI reports the agent only for subagents and never the model, so role limits and the ticket workflow apply only then (or when `DEVGENT_ROLE` names a kit agent), and the audit log's `model` is empty unless `COPILOT_MODEL` is set.
 - **The main session is not gated by the workflow.** Copilot's default agent can edit source with no ticket or approved plan; the hook only stops its unsafe actions. Such a change still has to pass every CI gate to merge, so hand ticket work to the kit's agents.
 - **Per-agent models.** By GitHub's documentation Copilot CLI honours an agent file's `model:` for subagents too (display names such as `Claude Sonnet 4.5` are accepted), with three exceptions: a `--model` flag wins, a model your plan cannot use falls back to the session's, and when the session model is Auto every subagent inherits the session's model. Not tested by the kit.
-- **The ticket page.** Assumptions, Coverage, Slices and Drift report; no gate reads them. A test "exists" when a file named after its class mentions the method name, which a comment also satisfies. Drift compares the plan with its previous `plan_version` on the branch, not with the commit the approver approved, and never lists test files as unplanned. A slice's changed lines are added up per commit, so a fix round that rewrites a line counts it twice, unlike the `slice-size` gate. `structure` matches a scenario's class by keyword and cannot tell whether the class fits the scenario. Assumptions depends on the scout's report keeping its "Assumed" and "Unknown" headings. `--md` carries none of the newer parts.
+- **The ticket page.** Assumptions, Coverage, Slices and Drift report; no gate reads them. A test "exists" when a file named after its class mentions the method name, which a comment also satisfies. Drift compares the plan with its previous `plan_version` on the branch, not with the commit the approver approved, and never lists test files as unplanned. A slice's changed lines are added up per commit, so a fix round that rewrites a line counts it twice, unlike the `slice-size` gate. `structure` matches a scenario's class by keyword and cannot tell whether the class fits the scenario. Assumptions depends on the scout's report keeping its "Assumed" and "Unknown" headings. `--md` carries the ticket page's Coverage as the testing handoff's folded table and none of its other newer parts. **The testing handoff.** Nothing checks that a test sends the plan's sample request or asserts its response: the implementer is told to and the reviewer to look. "Test in code" has the same meaning as "exists" above. A test is "switched off" when a line containing `@Disabled` or `@Ignore` was added to a test file, a comment included; one switched off another way is not seen. Nothing in the handoff says a test ran or passed except the exit checks, and those record the commit they ran on: later commits are not re-run. What the developer states is checked by nobody; the entry names who stated it. The exit check runs the plan's command through the shell as written. The kit refuses to offer the commands it refuses an agent and screens nothing else, so read the command before you say yes. On Windows it runs in `cmd.exe`, where a `./gradlew` line fails; untested there. `structure` accepts a `Manual` row like any other level, so a requirement can pass with no automated test; the ticket page and the pull request name each one. The hook sees an agent's edits to `log.md`, not what a shell command writes there (`sed -i`), as with every entry a person writes; an agent's edit there may not add or remove an HTML comment mark.
 - **Agent share.** It counts lines in commits that carry the trailer. The trailer is an instruction to the agents, not a check: an agent that forgets it is undercounted, and a person can add it by hand. `--since` reads up to 500 pull requests merged into the default branch and says so when it stops there; a rebase merge that fast-forwards is undercounted. A renamed file counts as its full length twice.
 - **Ticket fetch.** `getJiraIssue` is the read tool of Atlassian's Rovo MCP server, and `atlassian/getJiraIssue` allows that one tool of a server configured under the name `atlassian`. The tool needs the Jira site with every call (`cloudId`): set `tracker.site` (`yourcompany.atlassian.net`). First run against a real server in December 2026; with another server or name, keep `tracker.source: manual`.
 - **VS Code.** It reads `.github/hooks/*.json` in Copilot CLI's format. Use a trusted folder, leave `chat.useHooks` on, and set the chat's **Session Target** to **Copilot**: that session runs the same engine as the CLI, with the same tool names and input. The older Local target (to be removed in February 2027) sends other tool names, which the hook also knows (`replace_string_in_file`, `create_file`, `insert_edit_into_file`, `multi_replace_string_in_file`, `apply_patch`, `create_directory`, `run_in_terminal`, `create_and_run_task`), and never reports which agent is calling, so role limits and the ticket workflow do not apply there. Hooks are a preview feature. Untested by the kit.
