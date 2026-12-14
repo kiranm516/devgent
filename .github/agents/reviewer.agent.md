@@ -78,7 +78,9 @@ reads your latest round: it fails while a blocker or major finding is not `fixed
 finding has no human decision. Commit `review.md` when you are done
 (`git add docs/agent-work/<ticket-id>/review.md && git commit -m "<ticket-id> review"`, with the
 AI trailer lines `./devgent status` prints as the message's last paragraph, `reviewer` as your
-agent name): CI reads commits, not your working tree.
+agent name): CI reads commits, not your working tree. Where the ticket folder is kept out of
+git (`record.commit: false` in `.github/devgent.yml`), do not commit it: write `review.md` and
+stop, the gates read it from disk.
 
 The table's columns are ID, Severity, File:line, Failure scenario, Recommended fix, Type, Action
 and Status. Each finding states: severity (blocker, major, minor), file and line, the concrete failure

@@ -52,6 +52,8 @@ or credentials) apply to every agent.
   not the file, and never repeat a search you already ran.
 - Every commit you write ends with the AI trailer lines `./devgent status` prints, copied
   exactly, with your agent name where a line says `<your agent name>`.
+- Where `.github/devgent.yml` says `record.commit: false`, the ticket folder is kept out of git:
+  never `git add` it, with `-f` or otherwise. The commands and gates read it from disk.
 - Notes and reports nobody will commit go in the scratch folder (`.scratch/` unless
   `.github/devgent.yml` names another). It needs no ticket.
 - Never edit your own instructions, skills, hooks or `.github/devgent.yml` unless the

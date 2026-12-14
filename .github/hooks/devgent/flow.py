@@ -195,6 +195,10 @@ def _scaffold(where, settings, ticket_id, tier, report, idea=False):
     ticket.append_log("ticket started, tier %s,%s by %s" % (tier, " idea mode," if idea else "", _who(where)))
     if report and _paste_triage(where, ticket, report[1]):
         print("put the scout's report (%s) under `## Triage` in %s" % (report[0], ticket.rel("plan.md")))
+    if not ticket.committed:
+        tk.keep_record_out(where, settings)
+        print("%s is kept out of git (`record.commit: false`): nothing commits it" % ticket.dir)
+        return
     # committed at once: the tier the ticket started at is then on record, and the hook and CI
     # refuse a plan.md that later declares a lower one without a human override
     try:
@@ -611,6 +615,34 @@ def answer(root, decision_id, text, quiet=False):
               "(`./devgent approve` does both)")
 
 
+DISCUSS = ("Go through what is open for the driver in ticket %s, one item at a time: each decision without an "
+           "answer, each open question and each plan objection without a disposition. For each, say what it is "
+           "about, the options and what each costs, and what you recommend and why; discuss it, let the driver "
+           "decide, and write down only what they confirm.")
+
+
+def _lacks(errors, limit=6):
+    """The first few structure errors as one line an agent without a shell can work from."""
+    more = len(errors) - limit
+    return "; ".join(errors[:limit]) + ("; and %d more" % more if more > 0 else "")
+
+
+def _to_discuss(settings, ticket, plan):
+    """What waits for the driver's own word before the agreement: decisions without an answer,
+    objections without a disposition, and questions still open."""
+    _, approver = _open_items(settings, ticket)
+    for row in tk.table_rows(plan.sections.get("open questions", "")):
+        if row.get("status", "").strip().lower() not in ("answered", "closed", "risk-accepted"):
+            approver.append("Open question %s is not answered" % (row.get("id") or "?"))
+    return approver
+
+
+def _how(turn):
+    """How the driver starts the agent whose turn it is: `go`, or the same task typed by hand."""
+    return "`./devgent go` starts it, or in a new session: \"Use the %s agent. %s\"" % (
+        turn[0], turn[1].split(" `./devgent status` says")[0])
+
+
 def next_action(root, settings, ticket, plan, log, approval):
     """(action, text). `text` is one sentence on what to do now. `action` is None when only a
     person can say what comes next, else a tuple: ("submit",), ("slice-start", id),
@@ -628,6 +660,9 @@ def next_action(root, settings, ticket, plan, log, approval):
         if log.state in ("DONE", "ABANDONED") and tk.is_linked_worktree(root):
             text += ("; its worktree can go: `git -C %s worktree remove %s`"
                      % (tk.main_worktree(root), root))
+            if not ticket.committed:
+                text += (" (%s is not in git and goes with it: copy it first if you want to keep the plan "
+                         "and the log)" % ticket.dir)
         return None, text
     if plan.tier not in config.TIERS:
         return None, "plan.md has no valid tier: its front matter needs `tier: T0`, `T1` or `T2`"
@@ -670,14 +705,20 @@ def next_action(root, settings, ticket, plan, log, approval):
                     turn = ("architect", "True up the plan of idea ticket %s: ask the driver whether anything "
                                          "is left to build, then write the full plan for what was built."
                             % ticket.id)
+            if turn[0] != "scout":
+                # these agents have no shell to run `status` with: the task names what is missing
+                mine = [e for e in authors if e.startswith("review.md") == (turn[0] == "reviewer")]
+                turn = (turn[0], "%s `./devgent status` says it still lacks: %s. Where one of these needs "
+                                 "the driver's word, ask them." % (turn[1], _lacks(mine)))
             if plan.idea:
                 return ("agent",) + turn, (
                     "every slice is accepted: the plan is trued up and approved before review (%d open). More "
-                    "to build instead: ask the architect for another slice. The %s's turn. First: %s"
-                    % (len(authors), turn[0], authors[0]))
+                    "to build instead: ask the architect for another slice. The %s's turn. First: %s. %s"
+                    % (len(authors), turn[0], authors[0], _how(turn)))
             return ("agent",) + turn, (
                 "the plan is not ready for approval (%d issues; `./devgent check` lists them once the ticket "
-                "folder is committed): the %s's turn. First: %s" % (len(authors), turn[0], authors[0]))
+                "folder is committed): the %s's turn. First: %s. %s"
+                % (len(authors), turn[0], authors[0], _how(turn)))
         if settings.plan_approver == "driver":
             return ("agree",), ("the plan is complete: read plan.md (`./devgent view --open` draws it as a page), "
                                 "then `./devgent agree` asks you for each open decision and objection and records "
@@ -802,6 +843,9 @@ def status(root):
     print("ticket        %s" % ticket.id)
     print("state         %s" % (log.state or "unknown (line 1 of log.md must be `state: ...`)"))
     print("tier          %s   plan version %s" % (plan and plan.tier, plan and plan.version))
+    if not ticket.committed:
+        print("record        %s is kept out of git (`record.commit: false`): do not commit it; the gates "
+              "read it from disk" % ticket.dir)
     print(trailer)
     if guide(root):
         print("guidance      %s (`./devgent guide`)" % guide(root))
@@ -905,7 +949,10 @@ def _unpushed(root):
 
 
 def _commit_record(root, ticket, plan, what=None):
-    """Commit what changed in the ticket folder, and nothing else. True if there was something."""
+    """Commit what changed in the ticket folder, and nothing else. True if there was something.
+    Never where the ticket folder is kept out of git (`record.commit: false`)."""
+    if not ticket.committed:
+        return False
     dirty = tk.git(root, "status", "--porcelain", "--untracked-files=all", "--", ticket.dir, check=False)
     if not dirty:
         return False
@@ -931,7 +978,7 @@ def _gates(root, ready=False):
     base = tk.default_base(root)
     if not base:
         raise FlowError("no base ref found to run the gates against")
-    report = ci.run(root, base, "HEAD", ready=ready)
+    report = ci.run(root, base, "HEAD", ready=ready, local=True)
     print(report.text())
     return report
 
@@ -1337,7 +1384,7 @@ def go(root, ticket_id=None, show_only=False):
         root = start(root, ticket_id, idea=route == "idea")
         print("the ticket lives in %s: run later commands there, or with `-t %s`" % (root, ticket_id))
     settings, ticket, plan = _ticket_with_plan(root)
-    last = None
+    last = discussed = None
     for _ in range(50):  # a ticket has far fewer steps; this only stops a loop that cannot end
         plan, log = ticket.plan(), ticket.log()
         report = triage_report(root, settings, ticket.id)
@@ -1348,6 +1395,9 @@ def go(root, ticket_id=None, show_only=False):
         approval = _approval(root, settings, ticket, plan, log)
         action, text = next_action(root, settings, ticket, plan, log, approval)
         if action is None or action == last:  # a person's turn, or the last step moved nothing
+            if action is not None and action[0] == "agent":
+                print("\nthe %s's session ended and its step is still open. `./devgent go` starts it again; "
+                      "`./devgent status` lists what is missing." % action[1])
             print("\nnext: %s" % text)
             return 0
         last = action
@@ -1355,6 +1405,9 @@ def go(root, ticket_id=None, show_only=False):
             print("\nwould run now, and did not: %s" % text)
             return 0
         if action[0] == "agent":
+            if not show_only:
+                print("\nstarting the %s in its own session. When it is done, leave the session (`/exit`): "
+                      "this command then carries on with the next step." % action[1])
             _launch(root, settings, action[1], action[2] + refs.hint(root, settings, ticket.id), show_only)
             if show_only:
                 return 0
@@ -1378,6 +1431,18 @@ def go(root, ticket_id=None, show_only=False):
         elif action[0] == "agree":
             print("\nplan v%s of %s is complete and waits for your agreement: %s (`./devgent view --open` draws "
                   "it as a page)" % (plan.version, ticket.id, ticket.rel("plan.md")))
+            open_items = [] if discussed else _to_discuss(settings, ticket, plan)
+            if open_items:
+                print("%d open for you to decide:\n  - %s" % (len(open_items), "\n  - ".join(open_items)))
+                if show_only:
+                    print("`./devgent go` offers to go through them with the architect, one at a time")
+                elif _ask("Go through them with the architect, one at a time, with its recommendation? "
+                          "[Y/n: answer them here instead] ").lower() in ("", "y", "yes"):
+                    print("\nstarting the architect in its own session. When every item has your answer, leave "
+                          "the session (`/exit`): this command then asks for your agreement.")
+                    _launch(root, settings, "architect", DISCUSS % ticket.id + refs.hint(root, settings, ticket.id))
+                    discussed, last = True, None
+                    continue  # the plan may have changed: see what is due now
             if show_only or agree(root):  # it asks for each open answer, then for the agreement
                 print("\nnext: %s" % text)
                 return 0

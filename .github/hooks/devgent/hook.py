@@ -407,9 +407,10 @@ def check_write(root, settings, rel, raw, role, approval=tk.plan_approval, waive
         if first and not approval(root, ticket)[0]:
             deny("plan-approval", (
                 "the driver's agreement does not cover %s (tier rule %s): these files need a second "
-                "person's approval of the plan first. Stop and tell the driver: `./devgent submit`, then "
-                "the approver's `./devgent approve`"
-            ) % (rel, first))
+                "person's approval of the plan first. Stop and tell the driver: %s"
+            ) % (rel, first, "`./devgent submit`, then the approver's `./devgent approve`" if ticket.committed
+                 else "with `record.commit: false` the plan is not on GitHub for anyone to approve, so either "
+                      "the rule gets `plan_first: false` or the repository commits its ticket folders"))
     else:
         ok, reason = approval(root, ticket)
         if not ok:

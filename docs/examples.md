@@ -32,15 +32,26 @@ A ticket is one command, run again after each stop:
 ```
 
 That is the route with `approval.plan: second-person`. With `approval.plan: driver`, what a new
-install gets, there is no draft PR and no second command: `go` stops at the complete plan, asks
-you for each open decision and objection and then `Agree to plan v1? [y/N]`, and carries on into
-the slices; `./devgent ready` opens the pull request at the end
+install gets and what a settings file without the key takes, there is no draft PR and no second
+command: `go` stops at the complete plan, lists the decisions, open questions and objections
+that wait for you, and offers to go through them with the architect, one at a time, with its
+recommendation (it writes down what you confirm; a no asks for each at the terminal instead).
+Then it asks `Agree to plan v1? [y/N]` and carries on into the slices; `./devgent ready` opens
+the pull request at the end
 ([Who approves the plan](../README.md#who-approves-the-plan)). The use cases below show the
 second person's route; where the driver approves, read `./devgent agree` for `submit` and
 `approve`.
 
 `go` runs the steps that are mechanical, starts the agent whose turn it is, and stops where a
 person decides: starting the ticket, the plan's approval, each slice, and anything sent to GitHub.
+Each agent runs in a session of its own, and `go` waits while it is open: when the agent is done,
+leave the session (`/exit`) and `go` carries on with the next step, or says what is still
+missing. The task it hands the architect or the reviewer names what the plan still lacks.
+
+A repository that does not want the ticket folder in git sets `record.commit: false`: nothing
+commits `plan.md`, `log.md` or `review.md`, and the gates read them from disk
+([Who approves the plan](../README.md#who-approves-the-plan) says what that costs).
+
 When you are lost:
 
 ```bash
@@ -839,7 +850,7 @@ approves plans, `./devgent agree` on the full plan stands for `submit` and `appr
 | `slice-paths` | A write outside the active slice's `Paths` | Wrong slice, or the plan missed a file: see [use case 5](#5-the-plan-turns-out-to-be-wrong) |
 | `tier-floor` | The files touched need a higher tier than the plan declares | Raise the tier in `plan.md` and plan to that tier. In idea mode the architect raises it and the work goes on; what the tier adds is due at the true-up |
 | `slice-size` | A slice changed more production lines than the cap | Split the slice in the plan |
-| `structure` | The plan or the review is incomplete | `./devgent status` names the first item and `./devgent check` lists them all once the folder is committed; `./devgent view` shows the ones that need a human |
+| `structure` | The plan or the review is incomplete | `./devgent status` names the first item and `./devgent check` lists them all once the folder is committed (with `record.commit: false` it reads the folder from disk); `./devgent view` shows the ones that need a human |
 | `review` | The diff was not reviewed, the code changed after the review, a blocker or major finding is not fixed, or a `decide` finding is not settled | Fix or decide the findings, then run the reviewer again on the current commit |
 | `dangerous-action` | An agent tried a human-only or destructive command | Run it yourself if it is right; this gate has no override |
 | `onboarding is not open` | The onboarder tried to write a setup file before the driver opened onboarding | Run `./devgent onboard` yourself; agents cannot |

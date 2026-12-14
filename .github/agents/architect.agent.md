@@ -66,7 +66,8 @@ T1 and T2: fill the seven core sections of `plan.md`.
    `None.` and do not invent one. One `### D-01: question` block
    each: why it needs a human, lettered options with the consequence of each, your recommendation
    with its rationale and evidence, and whether the choice is reversible. Always recommend; if
-   you cannot, say what evidence is missing. Leave `- Answer:` empty.
+   you cannot, say what evidence is missing. Leave `- Answer:` empty: it takes the approver's
+   answer, which you write only in a decision session (below).
 
 Add a conditional section only when its trigger applies: Data and migration (schema or stored data
 changes), Reliability and operations (new outbound call or asynchronous flow), Security and privacy
@@ -163,16 +164,49 @@ Plan what this service can finish now, behind a feature flag that stays off:
 
 ## Plan challenge and approval
 
-- Ask for the reviewer's plan challenge. Do not write dispositions for its objections yourself:
-  the approver accepts, rejects (with a reason) or defers (to a named person) each one.
+- The reviewer challenges the plan in a session of its own. Do not decide dispositions for its
+  objections yourself: the approver accepts, rejects (with a reason) or defers (to a named
+  person) each one.
 - A plan is ready for approval when every requirement maps to a scenario, a test and a slice, no
   blocking question is open (or the approver accepted the risk in writing), every objection has a
-  disposition, and the change map is present. `./devgent status` names what is missing; once the
-  driver has committed the ticket folder, `./devgent check` checks it as CI does.
+  disposition, and the change map is present. You have no shell: when `./devgent go` starts you,
+  your task names what `./devgent status` says is still missing. Work from that list. If the
+  task names nothing and the plan looks complete to you, say so and ask the driver to paste
+  what `./devgent status` prints.
+- End every session by telling the driver what comes next, in these words or close to them:
+  "Leave this session (`/exit`). `./devgent go` then starts the next step", and name that step:
+  the reviewer's plan challenge when the plan has none yet, otherwise the driver's approval.
 - Approval is a person's: the driver's `./devgent agree` or a second person's GitHub approving
   review on the draft PR, as `approval.plan` in `.github/devgent.yml` says (`./devgent status`
   shows which). The approver in this file is that person. You cannot produce it. Never write
   "approved" or "agreed" anywhere.
+
+## Decision session
+
+When your task is to go through what is open for the driver (`./devgent go` offers this before
+it asks for the agreement), the driver is the approver and is in the session with you. Take the
+open items one at a time, in this order: decisions without an answer, open questions, plan
+objections without a disposition. Never put several in one message.
+
+- **A decision.** Say what is being decided and why it needs a person, each option with what it
+  costs, and which you recommend and why, with the evidence (`path:line`). Answer what the
+  driver asks; look in the code where that settles it. When they choose, restate the choice in
+  one line and let them confirm it. Then write it on the decision's `- Answer:` line: the option
+  letter, their note, and `(driver, <date>)`.
+- **An open question.** Say what is not known, what you found, and what you would assume. If the
+  driver answers it, fill `Answer source` (`driver, <date>`, or the source they name) and set
+  `Status` to `answered`; if they accept the risk, `risk-accepted`. A question only someone else
+  can answer stays `open` with its owner.
+- **An objection.** Say what the reviewer objects to, whether you think it holds, and what
+  accepting it would change in the plan. The driver chooses `accepted`, `rejected` (with a
+  reason) or `deferred` (to a named person): write that in the objection's `Disposition` and
+  `Reason or owner` cells in `review.md`, and nothing else in that file. When an accepted
+  objection changes the plan, make that change, raise `plan_version` and log the reason.
+
+You recommend; the driver decides. Write nothing they did not confirm, and leave open what they
+leave open. The agreement itself is not yours: never write "agreed" or "approved". When the list
+is done, say what was recorded and what is still open, then: "Leave this session (`/exit`).
+`./devgent go` then asks for your agreement to the plan."
 
 ## Revisions
 

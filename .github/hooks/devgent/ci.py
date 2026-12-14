@@ -162,7 +162,7 @@ def _own_changes(root, ticket, base, rev):
 def check_diff_review(root, ticket, base, head, max_fix_rounds=None):
     """review.md names the commit the reviewer read, the code has not changed since,
     and the latest round leaves no blocker, major or undecided finding standing."""
-    text = ticket.read("review.md", head)
+    text = ticket.read("review.md", head if ticket.committed else None)
     sec = tk.sections(tk.strip_comments(text or ""))
     errors = []
     reviewed = re.findall(r"(?im)^\s*Reviewed head:\s*`?([0-9a-f]{7,40})\b", sec.get("diff findings", ""))
@@ -194,20 +194,34 @@ def base_settings(root, base, head):
     return config.load_settings(root, text) if text else config.load_settings(root)
 
 
-def run(root, base, head="HEAD", breaking_api_change=False, ready=False):
+def run(root, base, head="HEAD", breaking_api_change=False, ready=False, local=False):
+    """The gates for the branch. `local` is a run on the driver's machine (`./devgent check`,
+    `submit`, `ready`): there the working tree's `record.commit` counts as well as the base
+    branch's. CI reads the base branch's alone, so a pull request cannot switch its gates off."""
     settings = base_settings(root, base, head)
     report = Report()
 
-    tickets = tk.changed_tickets(root, settings, base, head, added_only=True)
-    if len(tickets) != 1:
-        report.add("ticket", [
-            "a pull request must add exactly one ticket folder under %s/ with its plan.md (found: %s)"
-            % (settings.artifact_root, ", ".join(tickets) or "none")
-        ])
-        return report
-    ticket = tk.Ticket(root, settings, tickets[0])
-    plan = ticket.plan(head)
-    log = ticket.log(head)
+    committed = settings.commit_record and not (local and not config.load_settings(root).commit_record)
+    if not committed:
+        # the ticket folder is not in git: read it from the working tree, where there is one
+        ticket = tk.resolve_ticket(root, settings)
+        if ticket is None:
+            report.skip("gates", "ticket folders are not committed in this repository (`record.commit: false` in "
+                                 "%s) and this checkout has none: the gates run on the driver's machine, in "
+                                 "`./devgent check` and `./devgent ready`" % config.SETTINGS_PATH)
+            return report
+        ticket.committed, rev = False, None
+    else:
+        tickets = tk.changed_tickets(root, settings, base, head, added_only=True)
+        if len(tickets) != 1:
+            report.add("ticket", [
+                "a pull request must add exactly one ticket folder under %s/ with its plan.md (found: %s)"
+                % (settings.artifact_root, ", ".join(tickets) or "none")
+            ])
+            return report
+        ticket, rev = tk.Ticket(root, settings, tickets[0]), head
+    plan = ticket.plan(rev)
+    log = ticket.log(rev)
     overrides = log.overrides
     errors = ["plan.md is missing"] if plan is None else tk.check_front_matter(plan, ticket.id)
     report.add("ticket", errors, note="%s, declared %s" % (ticket.id, plan.tier if plan else "?"))
@@ -241,7 +255,7 @@ def run(root, base, head="HEAD", breaking_api_change=False, ready=False):
     else:
         errors = tk.check_plan_structure(plan)
         if plan.tier != "T0":
-            errors += tk.check_review_structure(ticket.read("review.md", head), settings)
+            errors += tk.check_review_structure(ticket.read("review.md", rev), settings)
         report.add("structure", errors, overrides)
 
     if plan.tier == "T0":

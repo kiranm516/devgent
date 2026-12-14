@@ -49,10 +49,22 @@ review:
 # Either way the reviewer challenges the plan, each slice is read and accepted, the reviewer
 # reviews the diff, and the pull request merges by your branch protection. Files under a
 # `plan_first` tier rule (below) always need the second person. A file without this key takes
-# second-person. Loosening this, or a rule's `plan_first`, counts once the change is on the
+# driver. Loosening this, or a rule's `plan_first`, counts once the change is on the
 # default branch: on a ticket's branch it changes nothing.
 approval:
   plan: driver
+
+# Whether a ticket's folder (plan.md, log.md, review.md) is committed with the code.
+# true: the CLI commits it as the ticket moves on, it is part of the pull request, and CI runs
+#   the gates on it.
+# false: the folder stays on the driver's machine. `./devgent start` keeps it out of git (in
+#   .git/info/exclude), no command commits it, and `./devgent check`, `submit` and `ready` run
+#   the gates on the files as they are on disk. CI has no plan to read, so its `gates` check
+#   passes without checking anything, once this value is on the default branch: the pull
+#   request's own review is then the only check on GitHub. The pull request's description
+#   still carries the ticket's summary. Needs `approval.plan: driver`.
+record:
+  commit: true
 
 # A folder for notes, reports and throwaway files: one hidden folder at the top of the
 # repository. Any agent may write here with no ticket; `./devgent start` and the hook keep

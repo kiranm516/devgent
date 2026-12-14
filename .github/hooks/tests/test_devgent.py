@@ -229,7 +229,7 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(sparse.production_paths, ["**/src/main/**"])
         self.assertEqual(sorted(sparse.defaulted), [
             "ai_share.trailer", "approval.plan", "artifact_root", "investigation.dir", "investigation.source", "launch.command",
-            "review.max_fix_rounds", "review.max_plan_objections", "scratch.dir",
+            "record.commit", "review.max_fix_rounds", "review.max_plan_objections", "scratch.dir",
             "slice.max_production_lines", "slice.production_paths", "slice.test_paths", "tracker.source"])
         self.assertEqual((sparse.ai_trailer, sparse.pr_labels, sparse.models, sparse.ticket_source),
                          (("AI-Codegen", "true"), [], {}, "manual"))
@@ -1001,6 +1001,9 @@ class RepoTest(unittest.TestCase):
     def test_next_step_walks_the_workflow(self):
         self.write("docs/agent-work/ABC-1/plan.md", plan().replace("## Test matrix", "## Tests"))
         self.assertIn("not ready for approval", self.next())
+        # it says how the agent whose turn it is gets started
+        self.assertIn('`./devgent go` starts it, or in a new session: "Use the scout agent. Triage ticket ABC-1',
+                      self.next())
         # an open answer is the approver's: the plan is ready to send
         self.ticket(answer="")
         self.assertIn("./devgent submit", self.next())
@@ -1524,6 +1527,91 @@ Validate in the service; the controller stays as it is.
         commit = self.git("rev-parse", "HEAD")
         self.assertIsNone(self.pre("create", {"path": ".github/workflows/deploy.yml"}, approved=[commit]))
 
+    def record_stays_local(self):
+        """Switch the repository to `record.commit: false` (with the driver approving), on main."""
+        self.plan_approver("driver")
+        path = os.path.join(self.root, config.SETTINGS_PATH)
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text.replace("record:\n  commit: true", "record:\n  commit: false"))
+        self.git("commit", "-q", "-am", "ticket folders stay out of git")
+        self.git("branch", "-f", "main", "HEAD")
+        self.settings = tk.load_settings(self.root)
+
+    def test_a_ticket_folder_can_stay_out_of_git(self):
+        self.record_stays_local()
+        self.assertFalse(self.settings.commit_record)
+        commits = lambda where: subprocess.run(["git", "-C", where, "rev-list", "--count", "HEAD"], check=True,
+                                               stdout=subprocess.PIPE, universal_newlines=True).stdout.strip()
+        status = lambda where: subprocess.run(["git", "-C", where, "status", "--porcelain", "--untracked-files=all"],
+                                              check=True, stdout=subprocess.PIPE, universal_newlines=True).stdout
+        before = commits(self.root)
+        self.git("checkout", "-q", "main")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            flow.start(self.root, "XYZ-7", "T1", paths=[self.SRC])
+        wt = os.path.join(self.worktrees, "XYZ-7")
+        self.assertIn("docs/agent-work/XYZ-7 is kept out of git", out.getvalue())
+        self.assertTrue(os.path.exists(os.path.join(wt, "docs/agent-work/XYZ-7/plan.md")))
+        self.assertEqual((commits(wt), status(wt)), (before, ""))  # nothing committed, nothing for `git add -A`
+        # a new template is still seen by git
+        with open(os.path.join(wt, "docs/agent-work/_templates/new.md"), "w") as fh:
+            fh.write("x\n")
+        self.assertIn("_templates/new.md", status(wt))
+        os.remove(os.path.join(wt, "docs/agent-work/_templates/new.md"))
+        # the plan is agreed to and checked from disk; still no commit
+        for name, text in (("plan.md", plan()), ("review.md", review())):
+            with open(os.path.join(wt, "docs/agent-work/XYZ-7", name), "w") as fh:
+                fh.write(text.replace("ABC-1", "XYZ-7"))
+        real = flow._ask
+        flow._ask = lambda prompt: "y"
+        self.addCleanup(setattr, flow, "_ask", real)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(flow.agree(wt), 0)
+            flow.status(wt)
+        self.assertNotIn("committed docs/agent-work", out.getvalue())
+        self.assertIn("is kept out of git (`record.commit: false`)", out.getvalue())
+        self.assertEqual((commits(wt), status(wt)), (before, ""))
+        report = ci.run(wt, "main", local=True)
+        self.assertFalse(report.failed, report.text())
+        self.assertIn(("structure", ci.PASS), [(gate, result) for gate, result, _ in report.rows])
+        # CI has no ticket folder to read: it says so and checks nothing
+        report = ci.run(self.root, "main")
+        self.assertEqual([(gate, result) for gate, result, _ in report.rows], [("gates", ci.SKIP)])
+        # a second person approves on the pull request, which needs the plan there
+        with self.assertRaises(config.ConfigError) as ctx:
+            config.load_settings(self.root, "tier_rules: []\napproval:\n  plan: second-person\nrecord:\n  commit: false\n")
+        self.assertIn("needs record.commit: true", str(ctx.exception))
+
+    def test_go_offers_to_discuss_what_is_open_with_the_architect(self):
+        self.driver_approves()
+        self.ticket(answer="")
+        ticket = tk.Ticket(self.root, self.settings, "ABC-1")
+        launched = []
+
+        def agent(root, settings, role, task, show_only=False):
+            launched.append((role, task))
+            flow.answer(root, "D-01", "A agreed in the session", quiet=True)  # what the architect writes down
+
+        real, flow._launch = flow._launch, agent
+        self.addCleanup(setattr, flow, "_launch", real)
+        # a no answers at the terminal as before: no session, and nothing agreed without an answer
+        code, _, text = self.conduct(flow.go, ["n", "", "n"])
+        self.assertIn("1 open for you to decide:\n  - Decision D-01 has no approver's answer", text)
+        self.assertEqual((launched, ticket.log().plan_agreed), ([], None))
+        # a yes starts the architect on the open items; the agreement is still asked for afterwards
+        code, _, text = self.conduct(flow.go, ["y", "n"])
+        self.assertEqual([role for role, _ in launched], ["architect"])
+        self.assertIn("one item at a time", launched[0][1])
+        self.assertIn("this command then asks for your agreement", text)
+        self.assertIn("waits for your agreement", text.split("asks for your agreement")[1])
+        self.assertIsNone(ticket.log().plan_agreed)
+        # with nothing left open the session is not offered again
+        code, _, text = self.conduct(flow.go, ["n"])
+        self.assertNotIn("open for you to decide", text)
+        self.assertEqual(len(launched), 1)
+
     def test_go_asks_for_the_agreement_and_ready_opens_the_pull_request(self):
         self.driver_approves()
         self.origin()
@@ -1828,7 +1916,13 @@ Validate in the service; the controller stays as it is.
             flow.go(wt)
         self.assertEqual(launched, [
             ("scout", "Triage ticket XYZ-7 and save your report as .scratch/triage-XYZ-7.md."),
-            ("architect", "Write the plan for ticket XYZ-7 from the scout's report under `## Triage`.")])
+            ("architect", launched[-1][1])])
+        # the architect has no shell: its task names what the plan still lacks
+        self.assertTrue(launched[-1][1].startswith(
+            "Write the plan for ticket XYZ-7 from the scout's report under `## Triage`. `./devgent status` "
+            "says it still lacks: plan.md is missing a non-empty `## Problem and outcome` section; "), launched[-1][1])
+        self.assertIn("leave the session (`/exit`)", out.getvalue())
+        self.assertIn("the architect's session ended and its step is still open", out.getvalue())
         self.assertIn("put the scout's report (.scratch/triage-XYZ-7.md) under `## Triage`", out.getvalue())
         self.assertIn("orders are never cancelled", tk.resolve_ticket(wt, self.settings).plan().sections["triage"])
 
@@ -3140,7 +3234,7 @@ class InstallTest(unittest.TestCase):
         old = re.sub(r"(?m)^approval:\n  plan: \S+\n", "", kit_settings)
         old = re.sub(r"(?m)^    plan_first: .*\n", "", old)
         self.write(".github/devgent.yml", old)
-        self.assertEqual(install.preset_of(load()), "reviewed")
+        self.assertEqual(install.preset_of(load()), "small-team")  # no key: the driver approves
         install.apply_preset(self.target, "solo")
         self.assertEqual(install.preset_of(load()), "solo")
         self.assertEqual(self.read(".github/devgent.yml").count("    plan_first: false"), 2)

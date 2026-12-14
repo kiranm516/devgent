@@ -26,7 +26,9 @@ DEFAULTS = {
     "tracker": {"source": "manual"},
     "launch": {"command": "copilot --agent {agent} -i {prompt}"},
     # a settings file from before the key existed keeps the approval it was installed with
-    "approval": {"plan": "second-person"},
+    "approval": {"plan": "driver"},
+    # false: a ticket's folder stays out of git, and the gates read it from the working tree
+    "record": {"commit": True},
 }
 LOG_SOURCES = ("manual", "dynatrace-mcp")
 TICKET_SOURCES = ("manual", "atlassian-mcp")
@@ -47,7 +49,7 @@ KNOWN = {
     "review": ("max_plan_objections", "max_fix_rounds"),
     "ai_share": ("trailer", "source_trailer"), "pr": ("labels",), "models": ROLES, "scratch": ("dir",),
     "tracker": ("source", "site", "acceptance_field"), "launch": ("command",),
-    "approval": ("plan",),
+    "approval": ("plan",), "record": ("commit",),
     "investigation": ("dir", "source", "timezone", "correlation", "app_packages", "redact"),
 }
 
@@ -275,6 +277,12 @@ class Settings:
             self.plan_approver = str(data["approval"]["plan"]).strip()
             if self.plan_approver not in PLAN_APPROVERS:
                 raise ValueError("approval.plan must be one of: %s" % ", ".join(PLAN_APPROVERS))
+            if not isinstance(data["record"]["commit"], bool):
+                raise ValueError("record.commit must be true or false")
+            self.commit_record = data["record"]["commit"]
+            if not self.commit_record and self.plan_approver == "second-person":
+                raise ValueError("approval.plan: second-person needs record.commit: true (the second person "
+                                 "reads and approves the plan on the pull request)")
             self.max_objections = int(data["review"]["max_plan_objections"])
             self.max_fix_rounds = int(data["review"]["max_fix_rounds"])
             self.wip = dict(data.get("wip") or {})

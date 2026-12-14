@@ -52,6 +52,13 @@ def git_exclude(root, entry, comment):
         fh.write("\n# devgent: %s\n%s\n" % (comment, entry))
 
 
+def keep_record_out(root, settings):
+    """Where ticket folders are not committed, keep them out of `git status` and `git add -A`.
+    The kit's templates in the same folder stay tracked."""
+    git_exclude(root, "/%s/*/" % settings.artifact_root, "ticket folders (`record.commit: false`); never commit them")
+    git_exclude(root, "!/%s/_templates/" % settings.artifact_root, "the kit's templates stay in git")
+
+
 def state_dir(root):
     """Local, never-committed directory for the approval cache and audit log.
     It lives in the main checkout's .git, so every worktree of the repository shares it."""
@@ -309,6 +316,9 @@ class Ticket:
     def __init__(self, root, settings, ticket_id):
         self.root, self.id = root, ticket_id
         self.dir = "%s/%s" % (settings.artifact_root, ticket_id)
+        # False where the ticket folder is kept out of git (`record.commit: false`): nothing
+        # commits it, and what reads it reads the working tree
+        self.committed = settings.commit_record
 
     def rel(self, name):
         return "%s/%s" % (self.dir, name)

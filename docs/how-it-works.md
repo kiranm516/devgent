@@ -110,7 +110,8 @@ and diff ([Idea mode](../README.md#idea-mode)).
    The tier comes from the files a change touches, any agent may raise it, and only a human
    lowers it.
 7. **The files are the record, not the chat.** The plan, the log and the review are markdown in
-   the ticket's folder, committed with the code. A new session, a colleague or the approver picks
+   the ticket's folder, committed with the code (or kept on the driver's machine, with
+   `record.commit: false`). A new session, a colleague or the approver picks
    a ticket up from them. Every claim links to evidence (`path:line`), and an unknown is recorded
    as an open question, never guessed. What people read is generated from those files and never
    written by an agent: `./devgent view` draws one page (what needs a human, what the plan

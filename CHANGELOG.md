@@ -7,11 +7,40 @@ update never requires one unless this file says so.
 
 ## Unreleased
 
-Settings: with `tracker.source: atlassian-mcp`, set the new `tracker.site`. To let the driver
-approve plans, add `approval:` with `plan: driver` (see "Who approves the plan" below).
+Settings: with `tracker.source: atlassian-mcp`, set the new `tracker.site`. The driver now
+approves plans unless the file says otherwise: to keep a second person's approval on the draft
+pull request, add `approval:` with `plan: second-person` (see "Who approves the plan" below).
 If you add `.github/agent-additions/`, add `.github/agent-additions/**` to the patterns of your
 `workflow-gates` tier rule. Otherwise none required. A plan already in flight must name a class on every scenario row to pass `structure`:
 add a `Class` column to its scenario table (see "The ticket page" below).
+
+### Knowing what comes next in `./devgent go`
+
+- The task `go` hands the architect or the reviewer for an incomplete plan now names what
+  `./devgent status` says is missing. They have no shell, so an architect started on a plan
+  that looked complete used to report "already written" and stop.
+- Before it starts an agent, `go` says to leave the session (`/exit`) when the agent is done,
+  and that it then carries on. When a session ends with its step still open, `go` says so.
+- `./devgent status` and `./devgent next` say how to start the agent whose turn it is: `go`, or
+  the prompt to type in a new session.
+- With `approval.plan: driver`, `go` lists the decisions, open questions and plan objections
+  that wait for the driver and offers a session with the architect on them: one at a time, with
+  its recommendation, and it writes down what the driver confirms. A no asks for them at the
+  terminal as before. The agreement itself is still the driver's typed yes.
+
+### Keeping the ticket folder out of git
+
+- New setting `record.commit` (default `true`: nothing changes). With `false`, a ticket's folder
+  is never committed: `./devgent start` lists it in `.git/info/exclude`, `start`, `agree`,
+  `submit` and `ready` commit nothing from it, and `./devgent check`, `submit` and `ready` run
+  the gates on the files on disk. `./devgent status` says so, and the agents are told not to
+  commit the folder.
+- **Gate change:** with `record.commit: false` on the default branch, the CI `gates` check has
+  no plan to read and passes with one skipped row. The local hook and the local gates still
+  apply; on GitHub the pull request's own review is the only check.
+- It needs `approval.plan: driver`; `second-person` with `record.commit: false` is refused as a
+  settings error. A file under a `plan_first` rule cannot be built in that mode until the rule
+  says `plan_first: false`.
 
 ### Who approves the plan
 
@@ -52,9 +81,10 @@ add a `Class` column to its scenario table (see "The ticket page" below).
   who-does-what diagrams show both approvers.
 - `./devgent agree` asks `Agree to ...? [y/N]` every time, in idea mode too, and needs a
   terminal: it used to record the idea agreement as soon as it was run.
-- A settings file without the key takes `second-person`, so an update changes nothing until a
-  repository adds the key; the kit's own settings file, which a new install copies, says
-  `driver`.
+- A settings file without the key takes `driver`, as the kit's own settings file does, which a
+  new install copies. A repository installed before the key existed therefore stops needing a
+  draft pull request and an approving review before the code when it updates. To keep a second
+  person's approval, add `plan: second-person` or run `./devgent preset reviewed`.
 - `./devgent stats` times planning up to the first agreement and shows it as `plan agreed`; a
   revised plan agreed again later does not move it.
 - The replay harness (`eval/`) approves as whoever the case repository's settings name: it

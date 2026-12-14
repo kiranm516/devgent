@@ -124,7 +124,7 @@ COMMANDS = (
         ("stats", "how long the ticket took, phase by phase", ["stats", "stats --all", "stats --since 2026-12-01", "stats --csv > tickets.csv"]),
         ("view", "the ticket as one page: decisions, behaviour, coverage, slices, review",
          ["view --open", "view --business", "view --md"]),
-        ("check", "run the pull request gates locally, on what is committed", ["check", "check --ready"]),
+        ("check", "run the pull request gates locally, on what is committed (on the files on disk with `record.commit: false`)", ["check", "check --ready"]),
         ("tier", "the tier the path rules set for this branch, or for the files named",
          ["tier", "tier --paths src/main/resources/db/migration/V7__add.sql"]),
         ("share", "how much of the changed code agents wrote", ["share", "share --since 2026-12-01"]),
@@ -554,7 +554,7 @@ def main(argv=None):
             print("\n".join("  " + r for r in reasons) or "  no path rule matches %s"
                   % ("these files" if args.paths else "the files changed so far"))
             return 0
-        report = ci.run(root, base, args.head, args.breaking_api_change, args.ready)
+        report = ci.run(root, base, args.head, args.breaking_api_change, args.ready, local=args.cmd == "check")
         ci.publish(report)
         if args.cmd == "ci":  # the pull request's own commits: a squash merge keeps no trailers
             try:
@@ -563,7 +563,7 @@ def main(argv=None):
                 print("\nagent share not computed: %s" % exc)
         if args.cmd == "check" and args.head == "HEAD":
             settings = config.load_settings(root)
-            if tk.git(root, "status", "--porcelain", "--", settings.artifact_root, check=False):
+            if settings.commit_record and tk.git(root, "status", "--porcelain", "--", settings.artifact_root, check=False):
                 print("\nnote: `check` reads commits, as CI does. Changes under %s/ that are not committed "
                       "were not checked: commit the ticket folder and run it again. `./devgent status` reads "
                       "the working tree." % settings.artifact_root)
